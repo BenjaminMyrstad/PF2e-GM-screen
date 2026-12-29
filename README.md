@@ -16,11 +16,14 @@ Runs purely in the browser with zero server dependencies — deployable directly
 
 ## Deploying to GitHub Pages
 
-The Vite config uses `base: './'` and includes `.github/workflows/deploy-pages.yml`:
+This repository includes an official GitHub Pages Actions workflow at `.github/workflows/deploy-pages.yml` using `actions/configure-pages@v5`, `actions/upload-pages-artifact@v3`, and `actions/deploy-pages@v4`:
 
-1. Push this repository to GitHub (`main` branch).
-2. In your repository **Settings → Pages**, set **Source** to **GitHub Actions**.
-3. Every push to `main` builds `dist/` and deploys automatically to `https://<username>.github.io/<repo>/`.
+1. Push this repository to GitHub (default branch `main`).
+2. In your GitHub repository, open **Settings → Pages**.
+3. Under **Build and deployment → Source**, select **GitHub Actions**.
+4. Push to `main` (or trigger **Actions → Deploy PF2e GM Screen to GitHub Pages → Run workflow**).
+
+`actions/configure-pages@v5` automatically passes your site's `base_path` (works for project sites at `https://<username>.github.io/<repo>/`, user/org root sites, and custom domains) to Vite via `VITE_BASE_PATH`, includes `.nojekyll`, and copies `index.html` to `404.html` for SPA fallback.
 
 ---
 

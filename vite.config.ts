@@ -5,10 +5,13 @@ import path from 'path';
 import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
+  // Uses GitHub Pages base_path when set in CI (e.g., /repo-name/ or /),
+  // and defaults to relative ./ so local LAN hosting and static file servers work anywhere.
+  const rawBase = process.env.VITE_BASE_PATH?.trim();
+  const base = rawBase ? (rawBase.endsWith('/') ? rawBase : `${rawBase}/`) : './';
+
   return {
-    // Relative base ensures assets and ./data/*.json resolve cleanly on both
-    // GitHub Pages subpaths (/repo-name/) and local LAN hosting (http://192.168.x.x:port/).
-    base: './',
+    base,
     plugins: [
       react(),
       tailwindcss(),

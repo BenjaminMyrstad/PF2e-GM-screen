@@ -90,8 +90,9 @@ async function tryFetchStaticPack<T extends { id: string }>(
   dataset: DatasetType
 ): Promise<T[] | null> {
   try {
-    // Relative path works cleanly on both GitHub Pages subpaths and LAN roots
-    const res = await fetch(`./data/${dataset}.json`, { cache: 'no-cache' });
+    // Resolves cleanly under GitHub Pages subpaths (/repo/), root (/), and relative LAN builds (./)
+    const baseUrl = import.meta.env.BASE_URL || './';
+    const res = await fetch(`${baseUrl}data/${dataset}.json`, { cache: 'no-cache' });
     if (!res.ok) return null;
     const contentType = res.headers.get('content-type') || '';
     if (!contentType.includes('application/json')) return null;
