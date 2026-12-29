@@ -27,7 +27,14 @@ const config = fs.existsSync(configPath)
       ref: 'v14-dev',
       packsBase: 'packs/pf2e',
       packs: {
-        creatures: ['pathfinder-monster-core', 'pathfinder-monster-core-2', 'agents-of-edgewatch-bestiary'],
+        creatures: [
+          'pathfinder-bestiary',
+          'pathfinder-bestiary-2',
+          'pathfinder-bestiary-3',
+          'pathfinder-monster-core',
+          'pathfinder-monster-core-2',
+          'agents-of-edgewatch-bestiary',
+        ],
         hazards: ['hazards'],
         spells: ['spells'],
         feats: ['feats'],
@@ -224,18 +231,22 @@ function summarize(text) {
   return firstSentence.length > 180 ? `${firstSentence.slice(0, 177)}...` : firstSentence;
 }
 
-function readJsonDir(dirPath) {
+function readJsonDir(dirPath, rootDir = dirPath) {
   if (!dirPath || !fs.existsSync(dirPath)) return [];
   const results = [];
-  for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
+  const entries = fs.readdirSync(dirPath, { withFileTypes: true }).sort((a, b) =>
+    a.name.localeCompare(b.name)
+  );
+  for (const entry of entries) {
     const full = path.join(dirPath, entry.name);
     if (entry.isDirectory()) {
-      results.push(...readJsonDir(full));
+      results.push(...readJsonDir(full, rootDir));
     } else if (entry.name.endsWith('.json') && !entry.name.startsWith('_')) {
       try {
         const doc = JSON.parse(fs.readFileSync(full, 'utf8'));
         if (doc && typeof doc === 'object' && typeof doc.name === 'string') {
-          results.push(doc);
+          const relDir = path.relative(rootDir, dirPath);
+          results.push({ doc, relDir: relDir || '' });
         }
       } catch {
         // skip unreadable files
@@ -343,7 +354,7 @@ function formatAbility(item) {
   };
 }
 
-function normalizeNpc(doc, packName) {
+function normalizeNpc(doc, packName, relDir = '', seenIds = null) {
   const sys = doc.system || {};
   const items = Array.isArray(doc.items) ? doc.items : [];
 
@@ -484,8 +495,24 @@ function normalizeNpc(doc, packName) {
   const hpDetails = cleanFoundryText(attrs.hp?.details) || undefined;
 
   const baseId = slugify(doc.name);
-  const packPrefix = packName && packName.includes('edgewatch') ? 'aoe-' : '';
-  const id = `${packPrefix}${baseId}`;
+  const isCoreBestiary =
+    !packName ||
+    packName.startsWith('pathfinder-bestiary') ||
+    packName.startsWith('pathfinder-monster-core');
+  const packPrefix = isCoreBestiary ? '' : `${slugify(packName.replace(/-bestiary$/, ''))}-`;
+  let id = `${packPrefix}${baseId}`;
+  if (seenIds && seenIds.has(id) && relDir) {
+    const dirSlug = slugify(relDir.split(path.sep)[0]);
+    id = `${id}-${dirSlug}`;
+  }
+  if (seenIds) seenIds.add(id);
+
+  const fallbackSource = relDir
+    ? relDir
+        .split(path.sep)
+        .map((seg) => seg.split('-').map(titleCaseWord).join(' '))
+        .join(' / ')
+    : packName || 'Monster Core';
 
   return {
     id,
@@ -494,7 +521,7 @@ function normalizeNpc(doc, packName) {
     size,
     traits: (Array.isArray(sys.traits?.value) ? sys.traits.value : []).map(formatTraitSlug),
     rarity,
-    source: sys.details?.publication?.title || packName || 'Monster Core',
+    source: sys.details?.publication?.title || fallbackSource,
     perception: {
       mod: Number(sys.perception?.mod ?? 0),
       senses,
@@ -531,7 +558,7 @@ function normalizeNpc(doc, packName) {
   };
 }
 
-function normalizeHazard(doc, packName) {
+function normalizeHazard(doc, packName, relDir = '', seenIds = null) {
   const sys = doc.system || {};
   const attrs = sys.attributes || {};
   const details = sys.details || {};
@@ -588,14 +615,34 @@ function normalizeHazard(doc, packName) {
   const routine = cleanFoundryText(details.routine) || undefined;
   const reset = cleanFoundryText(details.reset) || undefined;
 
+  const isCoreHazardPack =
+    !packName ||
+    packName === 'hazards' ||
+    packName.startsWith('pathfinder-bestiary') ||
+    packName.startsWith('pathfinder-monster-core');
+  const packPrefix = isCoreHazardPack ? '' : `${slugify(packName.replace(/-bestiary$/, ''))}-`;
+  let id = `hazard-${packPrefix}${slugify(doc.name)}`;
+  if (seenIds && seenIds.has(id) && relDir) {
+    const dirSlug = slugify(relDir.split(path.sep)[0]);
+    id = `${id}-${dirSlug}`;
+  }
+  if (seenIds) seenIds.add(id);
+
+  const fallbackSource = relDir
+    ? relDir
+        .split(path.sep)
+        .map((seg) => seg.split('-').map(titleCaseWord).join(' '))
+        .join(' / ')
+    : packName || 'GM Core';
+
   return {
-    id: `hazard-${slugify(doc.name)}`,
+    id,
     name: doc.name,
     level: Number(details.level?.value ?? 0),
     complexity: isComplex ? 'complex' : 'simple',
     traits: (Array.isArray(sys.traits?.value) ? sys.traits.value : []).map(formatTraitSlug),
     rarity,
-    source: details.publication?.title || packName || 'GM Core',
+    source: details.publication?.title || fallbackSource,
     stealth,
     description: cleanFoundryText(details.description) || doc.name,
     disable,
@@ -797,59 +844,78 @@ const datasets = {
 if (pf2ePacksDir && fs.existsSync(pf2ePacksDir)) {
   console.log(`Reading Foundry PF2e packs from ${pf2ePacksDir}...`);
 
-  // Creatures packs (also capture adventure-specific hazards embedded inside AP bestiaries!)
+  // Creatures packs (recursively traverses nested book/chapter subfolders & captures embedded hazards)
   for (const packName of config.packs?.creatures || []) {
-    const docs = readJsonDir(path.join(pf2ePacksDir, packName));
+    const entries = readJsonDir(path.join(pf2ePacksDir, packName));
+    const seenIdsInPack = new Set();
+    const subfolders = new Set();
     let npcCount = 0;
     let hazCount = 0;
-    for (const doc of docs) {
+    for (const { doc, relDir } of entries) {
+      if (relDir) subfolders.add(relDir);
       if (doc.type === 'npc') {
-        datasets.creatures.push(normalizeNpc(doc, packName));
+        datasets.creatures.push(normalizeNpc(doc, packName, relDir, seenIdsInPack));
         npcCount++;
       } else if (doc.type === 'hazard') {
-        datasets.hazards.push(normalizeHazard(doc, packName));
+        datasets.hazards.push(normalizeHazard(doc, packName, relDir, seenIdsInPack));
         hazCount++;
       }
     }
-    console.log(`  ${packName}: ${npcCount} creatures${hazCount ? `, ${hazCount} hazards` : ''}`);
+    const folderNote = subfolders.size > 0 ? ` across ${subfolders.size} nested folder(s)` : '';
+    console.log(
+      `  ${packName}: ${npcCount} creatures${hazCount ? `, ${hazCount} hazards` : ''}${folderNote}`
+    );
   }
 
   for (const packName of config.packs?.hazards || []) {
-    const docs = readJsonDir(path.join(pf2ePacksDir, packName)).filter((d) => d.type === 'hazard');
-    datasets.hazards.push(...docs.map((d) => normalizeHazard(d, packName)));
-    console.log(`  ${packName}: ${docs.length} hazards`);
+    const entries = readJsonDir(path.join(pf2ePacksDir, packName)).filter(
+      ({ doc }) => doc.type === 'hazard'
+    );
+    const seenIdsInPack = new Set();
+    datasets.hazards.push(
+      ...entries.map(({ doc, relDir }) => normalizeHazard(doc, packName, relDir, seenIdsInPack))
+    );
+    console.log(`  ${packName}: ${entries.length} hazards`);
   }
 
   for (const packName of config.packs?.spells || []) {
-    const docs = readJsonDir(path.join(pf2ePacksDir, packName)).filter((d) => d.type === 'spell');
-    datasets.spells.push(...docs.map(normalizeSpell));
-    console.log(`  ${packName}: ${docs.length} spells`);
+    const entries = readJsonDir(path.join(pf2ePacksDir, packName)).filter(
+      ({ doc }) => doc.type === 'spell'
+    );
+    datasets.spells.push(...entries.map(({ doc }) => normalizeSpell(doc)));
+    console.log(`  ${packName}: ${entries.length} spells`);
   }
 
   for (const packName of config.packs?.feats || []) {
-    const docs = readJsonDir(path.join(pf2ePacksDir, packName)).filter((d) => d.type === 'feat');
-    datasets.feats.push(...docs.map(normalizeFeat));
-    console.log(`  ${packName}: ${docs.length} feats`);
+    const entries = readJsonDir(path.join(pf2ePacksDir, packName)).filter(
+      ({ doc }) => doc.type === 'feat'
+    );
+    datasets.feats.push(...entries.map(({ doc }) => normalizeFeat(doc)));
+    console.log(`  ${packName}: ${entries.length} feats`);
   }
 
   for (const packName of config.packs?.equipment || []) {
-    const docs = readJsonDir(path.join(pf2ePacksDir, packName)).filter(
-      (d) => d.type && Object.prototype.hasOwnProperty.call(EQUIPMENT_TYPE_MAP, d.type)
+    const entries = readJsonDir(path.join(pf2ePacksDir, packName)).filter(
+      ({ doc }) => doc.type && Object.prototype.hasOwnProperty.call(EQUIPMENT_TYPE_MAP, doc.type)
     );
-    datasets.equipment.push(...docs.map(normalizeEquipment));
-    console.log(`  ${packName}: ${docs.length} equipment`);
+    datasets.equipment.push(...entries.map(({ doc }) => normalizeEquipment(doc)));
+    console.log(`  ${packName}: ${entries.length} equipment`);
   }
 
   for (const packName of config.packs?.conditions || []) {
-    const docs = readJsonDir(path.join(pf2ePacksDir, packName)).filter((d) => d.type === 'condition');
-    datasets.rules.push(...docs.map(normalizeCondition));
-    console.log(`  ${packName}: ${docs.length} conditions`);
+    const entries = readJsonDir(path.join(pf2ePacksDir, packName)).filter(
+      ({ doc }) => doc.type === 'condition'
+    );
+    datasets.rules.push(...entries.map(({ doc }) => normalizeCondition(doc)));
+    console.log(`  ${packName}: ${entries.length} conditions`);
   }
 
   for (const packName of config.packs?.actions || []) {
-    const docs = readJsonDir(path.join(pf2ePacksDir, packName)).filter((d) => d.type === 'action');
-    datasets.rules.push(...docs.map(normalizeAction));
-    console.log(`  ${packName}: ${docs.length} actions`);
+    const entries = readJsonDir(path.join(pf2ePacksDir, packName)).filter(
+      ({ doc }) => doc.type === 'action'
+    );
+    datasets.rules.push(...entries.map(({ doc }) => normalizeAction(doc)));
+    console.log(`  ${packName}: ${entries.length} actions`);
   }
 } else {
   console.log('No --pf2e-dir supplied; building only custom overrides from ./data/custom/ if present.');

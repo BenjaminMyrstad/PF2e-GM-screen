@@ -4,6 +4,9 @@
   "packsBase": "packs/pf2e",
   "packs": {
     "creatures": [
+      "pathfinder-bestiary",
+      "pathfinder-bestiary-2",
+      "pathfinder-bestiary-3",
       "pathfinder-monster-core",
       "pathfinder-monster-core-2",
       "agents-of-edgewatch-bestiary"

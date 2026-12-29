@@ -48,7 +48,7 @@ Accessible on your local network at `http://<your-lan-ip>:4173`. You can also se
 
 ## Syncing Full Foundry PF2e Packs (`npm run sync:foundry`)
 
-Selected packs from [`foundryvtt/pf2e`](https://github.com/foundryvtt/pf2e) are configured in `foundry-packs.json` (currently `pathfinder-monster-core`, `pathfinder-monster-core-2`, `agents-of-edgewatch-bestiary`, `hazards`, `spells`, `feats`, `equipment`, `conditions`, and `actions` from `v14-dev`).
+Selected packs from [`foundryvtt/pf2e`](https://github.com/foundryvtt/pf2e) are configured in `foundry-packs.json` (currently `pathfinder-bestiary`, `pathfinder-bestiary-2`, `pathfinder-bestiary-3`, `pathfinder-monster-core`, `pathfinder-monster-core-2`, `agents-of-edgewatch-bestiary`, `hazards`, `spells`, `feats`, `equipment`, `conditions`, and `actions` from `v14-dev`, with Remaster Monster Core entries taking precedence over legacy Bestiary entries on overlapping names).
 
 * **GitHub Pages:** `.github/workflows/deploy-pages.yml` automatically runs `npm run sync:foundry` before building, using a shallow Git sparse-checkout so only the configured pack folders are downloaded and compiled into `dist/data/*.json`.
 * **Local / LAN:** Run `npm run sync:foundry` once before `npm run dev` or `npm run build` to populate `public/data/*.json` locally:
