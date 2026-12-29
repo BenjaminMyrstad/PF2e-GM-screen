@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pf2e-gm-screen.local/schemas/feats.schema.json",
+  "title": "PF2e Feats Dataset",
+  "description": "Array of normalized Pathfinder 2e Remaster feats for import into PF2e Digital GM Screen (feats.json).",
+  "type": "array",
+  "items": {
+    "$ref": "#/$defs/Feat"
+  },
+  "$defs": {
+    "Feat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "category",
+        "level",
+        "featType",
+        "actions",
+        "traits",
+        "summary",
+        "description",
+        "source"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "description": "Unique kebab-case slug, e.g. 'feat-reactive-strike'."
+        },
+        "name": { "type": "string", "minLength": 1 },
+        "category": { "const": "feat" },
+        "level": { "type": "integer", "minimum": 1, "maximum": 20 },
+        "featType": {
+          "type": "string",
+          "enum": ["class", "ancestry", "skill", "general", "archetype"]
+        },
+        "actions": {
+          "oneOf": [
+            { "type": "integer", "enum": [1, 2, 3] },
+            { "type": "string", "enum": ["reaction", "free", "passive"] }
+          ]
+        },
+        "traits": { "type": "array", "items": { "type": "string" } },
+        "prerequisites": { "type": "string" },
+        "frequency": { "type": "string" },
+        "requirements": { "type": "string" },
+        "trigger": { "type": "string" },
+        "summary": { "type": "string", "minLength": 1 },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Full verbatim feat text; supports [[...]] links and \\n\\n paragraph breaks."
+        },
+        "source": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

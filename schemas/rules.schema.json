@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pf2e-gm-screen.local/schemas/rules.schema.json",
+  "title": "PF2e Rules Dataset",
+  "description": "Array of normalized Pathfinder 2e Remaster conditions, actions, traits, and core rules for import into PF2e Digital GM Screen (rules.json).",
+  "type": "array",
+  "items": {
+    "$ref": "#/$defs/RuleEntry"
+  },
+  "$defs": {
+    "RuleEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "category", "traits", "summary", "description", "source"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "description": "Unique kebab-case slug prefixed by category, e.g. 'condition-wounded', 'action-demoralize', 'trait-agile'."
+        },
+        "name": { "type": "string", "minLength": 1 },
+        "category": {
+          "type": "string",
+          "enum": ["condition", "action", "trait", "rule"]
+        },
+        "actions": {
+          "oneOf": [
+            { "type": "integer", "enum": [1, 2, 3] },
+            { "type": "string", "enum": ["reaction", "free", "passive"] }
+          ]
+        },
+        "traits": { "type": "array", "items": { "type": "string" } },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Short 1–2 sentence summary (note: conditions and traits still display full verbatim description in hover popups)."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Full verbatim rule text; supports [[...]] links and \\n\\n paragraph breaks."
+        },
+        "source": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

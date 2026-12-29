@@ -1,0 +1,233 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pf2e-gm-screen.local/schemas/creatures.schema.json",
+  "title": "PF2e Creatures Dataset",
+  "description": "Array of normalized Pathfinder 2e Remaster creature statblocks for import into PF2e Digital GM Screen (creatures.json).",
+  "type": "array",
+  "items": {
+    "$ref": "#/$defs/Creature"
+  },
+  "$defs": {
+    "Rarity": {
+      "type": "string",
+      "enum": ["common", "uncommon", "rare", "unique"]
+    },
+    "Strike": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type", "bonus", "traits", "damage"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "type": { "type": "string", "enum": ["melee", "ranged"] },
+        "bonus": { "type": "integer" },
+        "traits": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Lowercase weapon/strike traits, e.g. ['agile', 'reach 10 feet', 'deadly d10']."
+        },
+        "damage": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Damage expression, e.g. '1d6+3 piercing' or '1d4-1 bludgeoning plus 1 fire'."
+        }
+      }
+    },
+    "Ability": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "actionType", "traits", "description"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "actionType": {
+          "type": "string",
+          "enum": ["action", "reaction", "free", "passive"]
+        },
+        "actions": {
+          "type": "integer",
+          "enum": [1, 2, 3],
+          "description": "Required when actionType is 'action'."
+        },
+        "traits": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Plain text with \\n\\n paragraph breaks and [[Term]] or [[Target|Display]] inline links. No raw HTML or Foundry @UUID markup."
+        }
+      }
+    },
+    "SpellcastingEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "tradition", "dc", "spells"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "examples": ["Arcane Spontaneous Spells"] },
+        "tradition": { "type": "string", "minLength": 1, "examples": ["arcane", "divine", "occult", "primal"] },
+        "dc": { "type": "integer" },
+        "attack": { "type": "integer" },
+        "spells": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["label", "list"],
+            "properties": {
+              "label": { "type": "string", "minLength": 1, "examples": ["1st (3 slots)", "Cantrips (1st)"] },
+              "list": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 },
+                "description": "Spell names matching entries in spells.json."
+              }
+            }
+          }
+        }
+      }
+    },
+    "Creature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "level",
+        "size",
+        "traits",
+        "rarity",
+        "source",
+        "perception",
+        "languages",
+        "skills",
+        "attributes",
+        "defenses",
+        "speeds",
+        "strikes",
+        "abilities"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "description": "Unique kebab-case slug, e.g. 'goblin-warrior'."
+        },
+        "name": { "type": "string", "minLength": 1 },
+        "level": { "type": "integer", "minimum": -1, "maximum": 30 },
+        "size": {
+          "type": "string",
+          "enum": ["tiny", "sm", "med", "lg", "huge", "grg"]
+        },
+        "traits": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Lowercase creature traits, e.g. ['goblin', 'humanoid']."
+        },
+        "rarity": { "$ref": "#/$defs/Rarity" },
+        "source": { "type": "string", "minLength": 1, "examples": ["Monster Core", "Abomination Vaults"] },
+        "perception": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mod", "senses"],
+          "properties": {
+            "mod": { "type": "integer" },
+            "senses": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "languages": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "skills": {
+          "type": "object",
+          "description": "Map of lowercase skill name to modifier, e.g. { 'athletics': 7, 'stealth': 5 }.",
+          "additionalProperties": { "type": "integer" }
+        },
+        "attributes": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["str", "dex", "con", "int", "wis", "cha"],
+          "properties": {
+            "str": { "type": "integer" },
+            "dex": { "type": "integer" },
+            "con": { "type": "integer" },
+            "int": { "type": "integer" },
+            "wis": { "type": "integer" },
+            "cha": { "type": "integer" }
+          }
+        },
+        "defenses": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ac", "hp", "fort", "ref", "will", "immunities", "resistances", "weaknesses"],
+          "properties": {
+            "ac": { "type": "integer" },
+            "acDetails": { "type": "string" },
+            "hp": { "type": "integer", "minimum": 1 },
+            "hpDetails": { "type": "string", "examples": ["void healing", "regeneration 10 (deactivated by fire)"] },
+            "fort": { "type": "integer" },
+            "ref": { "type": "integer" },
+            "will": { "type": "integer" },
+            "immunities": { "type": "array", "items": { "type": "string" } },
+            "resistances": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["type", "value"],
+                "properties": {
+                  "type": { "type": "string", "minLength": 1 },
+                  "value": { "type": "integer", "minimum": 1 },
+                  "exceptions": { "type": "array", "items": { "type": "string" } }
+                }
+              }
+            },
+            "weaknesses": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["type", "value"],
+                "properties": {
+                  "type": { "type": "string", "minLength": 1 },
+                  "value": { "type": "integer", "minimum": 1 }
+                }
+              }
+            }
+          }
+        },
+        "speeds": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["land", "other"],
+          "properties": {
+            "land": { "type": "integer", "minimum": 0 },
+            "other": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["type", "value"],
+                "properties": {
+                  "type": { "type": "string", "minLength": 1, "examples": ["fly", "swim", "climb", "burrow"] },
+                  "value": { "type": "integer", "minimum": 0 }
+                }
+              }
+            }
+          }
+        },
+        "strikes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Strike" }
+        },
+        "abilities": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Ability" }
+        },
+        "spellcasting": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/SpellcastingEntry" }
+        }
+      }
+    }
+  }
+}

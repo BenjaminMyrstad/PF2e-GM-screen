@@ -1,0 +1,4846 @@
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import {
+  Search,
+  Plus,
+  X,
+  ChevronRight,
+  RotateCcw,
+  Upload,
+  Pin,
+  Swords,
+  BookOpen,
+  UserPlus,
+  Trash2,
+  Check,
+  AlertCircle,
+  Table2,
+  ChevronDown,
+  FolderOpen,
+  Play,
+  Download,
+  Save,
+} from 'lucide-react';
+
+// ============================================================================
+// 1. STARTER REMASTER DATASET (Normalized PF2e Schema)
+// ============================================================================
+
+const INITIAL_CREATURES = [
+  {
+    id: 'goblin-warrior',
+    name: 'Goblin Warrior',
+    level: -1,
+    size: 'sm',
+    traits: ['goblin', 'humanoid'],
+    rarity: 'common',
+    source: 'Monster Core',
+    perception: { mod: 2, senses: ['darkvision'] },
+    languages: ['Goblin'],
+    skills: { acrobatics: 5, athletics: 2, nature: 1, stealth: 5 },
+    attributes: { str: 0, dex: 3, con: 1, int: 0, wis: -1, cha: 1 },
+    defenses: {
+      ac: 16,
+      hp: 6,
+      fort: 5,
+      ref: 7,
+      will: 3,
+      immunities: [],
+      resistances: [],
+      weaknesses: [],
+    },
+    speeds: { land: 25, other: [] },
+    strikes: [
+      {
+        name: 'Dogslicer',
+        type: 'melee',
+        bonus: 8,
+        traits: ['agile', 'backstabber', 'finesse'],
+        damage: '1d6 slashing',
+      },
+      {
+        name: 'Shortbow',
+        type: 'ranged',
+        bonus: 8,
+        traits: ['deadly d10', 'range increment 60 feet', 'reload 0'],
+        damage: '1d6 piercing',
+      },
+    ],
+    abilities: [
+      {
+        name: 'Goblin Scuttle',
+        actionType: 'reaction',
+        traits: [],
+        description:
+          'Trigger: A goblin ally ends a move action adjacent to the warrior. Effect: The goblin warrior [[Step|Steps]].',
+      },
+    ],
+  },
+  {
+    id: 'goblin-pyro',
+    name: 'Goblin Pyro',
+    level: 1,
+    size: 'sm',
+    traits: ['goblin', 'humanoid'],
+    rarity: 'common',
+    source: 'Monster Core',
+    perception: { mod: 4, senses: ['darkvision'] },
+    languages: ['Goblin'],
+    skills: { acrobatics: 6, arcana: 5, stealth: 6 },
+    attributes: { str: -1, dex: 3, con: 1, int: 0, wis: -1, cha: 4 },
+    defenses: {
+      ac: 16,
+      hp: 15,
+      fort: 6,
+      ref: 8,
+      will: 4,
+      immunities: [],
+      resistances: [{ type: 'fire', value: 3 }],
+      weaknesses: [],
+    },
+    speeds: { land: 25, other: [] },
+    strikes: [
+      {
+        name: 'Torch',
+        type: 'melee',
+        bonus: 5,
+        traits: [],
+        damage: '1d4-1 bludgeoning plus 1 fire',
+      },
+    ],
+    abilities: [
+      {
+        name: 'Goblin Scuttle',
+        actionType: 'reaction',
+        traits: [],
+        description:
+          'Trigger: A goblin ally ends a move action adjacent to the pyro. Effect: The goblin pyro [[Step|Steps]].',
+      },
+    ],
+    spellcasting: [
+      {
+        name: 'Arcane Spontaneous Spells',
+        tradition: 'arcane',
+        dc: 17,
+        attack: 9,
+        spells: [
+          { label: '1st (3 slots)', list: ['Breathe Fire', 'Fear'] },
+          { label: 'Cantrips (1st)', list: ['Ignition', 'Shield'] },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'orc-brute',
+    name: 'Orc Brute',
+    level: 0,
+    size: 'med',
+    traits: ['humanoid', 'orc'],
+    rarity: 'common',
+    source: 'Monster Core',
+    perception: { mod: 5, senses: ['darkvision'] },
+    languages: ['Common', 'Orcish'],
+    skills: { athletics: 5, intimidation: 4 },
+    attributes: { str: 3, dex: 2, con: 3, int: -1, wis: 1, cha: 0 },
+    defenses: {
+      ac: 15,
+      hp: 15,
+      fort: 7,
+      ref: 4,
+      will: 3,
+      immunities: [],
+      resistances: [],
+      weaknesses: [],
+    },
+    speeds: { land: 25, other: [] },
+    strikes: [
+      {
+        name: 'Orc Knuckle Dagger',
+        type: 'melee',
+        bonus: 7,
+        traits: ['agile', 'disarm'],
+        damage: '1d6+3 piercing',
+      },
+      {
+        name: 'Javelin',
+        type: 'ranged',
+        bonus: 6,
+        traits: ['thrown 30 feet'],
+        damage: '1d6+3 piercing',
+      },
+    ],
+    abilities: [
+      {
+        name: 'Ferocity',
+        actionType: 'reaction',
+        traits: [],
+        description:
+          'Trigger: The orc brute would be reduced to 0 HP. Effect: The orc avoids being knocked out and remains at 1 HP, but its [[Wounded]] value increases by 1. If it is already Wounded 3, it cannot use this reaction.',
+      },
+      {
+        name: 'Intimidating Glare',
+        actionType: 'action',
+        actions: 1,
+        traits: ['auditory', 'concentrate', 'emotion', 'mental'],
+        description:
+          'The orc attempts to [[Demoralize]] a foe within 30 feet (as the [[Intimidating Glare]] feat). On a success, the target becomes [[Frightened 1]] (or [[Frightened 2]] on a critical success).',
+      },
+    ],
+  },
+  {
+    id: 'skeleton-guard',
+    name: 'Skeleton Guard',
+    level: -1,
+    size: 'med',
+    traits: ['mindless', 'skeleton', 'undead', 'unholy'],
+    rarity: 'common',
+    source: 'Monster Core',
+    perception: { mod: 2, senses: ['darkvision'] },
+    languages: [],
+    skills: { acrobatics: 6, athletics: 4 },
+    attributes: { str: 2, dex: 4, con: 0, int: -5, wis: 0, cha: 0 },
+    defenses: {
+      ac: 16,
+      hp: 4,
+      hpDetails: 'void healing',
+      fort: 2,
+      ref: 8,
+      will: 2,
+      immunities: ['bleed', 'death effects', 'disease', 'mental', 'paralyzed', 'poison', 'unconscious'],
+      resistances: [
+        { type: 'cold', value: 5 },
+        { type: 'electricity', value: 5 },
+        { type: 'fire', value: 5 },
+        { type: 'piercing', value: 5 },
+        { type: 'slashing', value: 5 },
+      ],
+      weaknesses: [],
+    },
+    speeds: { land: 25, other: [] },
+    strikes: [
+      {
+        name: 'Scimitar',
+        type: 'melee',
+        bonus: 6,
+        traits: ['forceful', 'sweep'],
+        damage: '1d6+2 slashing',
+      },
+      {
+        name: 'Claw',
+        type: 'melee',
+        bonus: 6,
+        traits: ['agile', 'finesse'],
+        damage: '1d4+2 slashing',
+      },
+      {
+        name: 'Shortbow',
+        type: 'ranged',
+        bonus: 6,
+        traits: ['deadly d10', 'range increment 60 feet', 'reload 0'],
+        damage: '1d6 piercing',
+      },
+    ],
+    abilities: [
+      {
+        name: 'Collapse',
+        actionType: 'reaction',
+        traits: [],
+        description:
+          'Trigger: The skeleton is critically hit. Effect: The skeleton collapses into a pile of bones, reducing the damage by 4, and falls [[Prone]]. It must spend an action to reform before standing.',
+      },
+    ],
+  },
+  {
+    id: 'ogre-warrior',
+    name: 'Ogre Warrior',
+    level: 3,
+    size: 'lg',
+    traits: ['giant', 'humanoid'],
+    rarity: 'common',
+    source: 'Monster Core',
+    perception: { mod: 5, senses: ['darkvision'] },
+    languages: ['Jotun'],
+    skills: { athletics: 11, intimidation: 8 },
+    attributes: { str: 5, dex: -1, con: 4, int: -2, wis: 0, cha: -2 },
+    defenses: {
+      ac: 17,
+      hp: 50,
+      fort: 11,
+      ref: 6,
+      will: 5,
+      immunities: [],
+      resistances: [],
+      weaknesses: [],
+    },
+    speeds: { land: 25, other: [] },
+    strikes: [
+      {
+        name: 'Ogre Hook',
+        type: 'melee',
+        bonus: 12,
+        traits: ['deadly d10', 'reach 10 feet', 'trip'],
+        damage: '1d10+7 piercing',
+      },
+      {
+        name: 'Javelin',
+        type: 'ranged',
+        bonus: 6,
+        traits: ['thrown 30 feet'],
+        damage: '1d6+7 piercing',
+      },
+    ],
+    abilities: [
+      {
+        name: 'Brutal Shove',
+        actionType: 'action',
+        actions: 2,
+        traits: ['attack'],
+        description:
+          'The ogre makes an ogre hook Strike. On a hit, the target is pushed 5 feet (10 feet on a critical hit) and must succeed at a DC 20 Reflex save or fall [[Prone]].',
+      },
+    ],
+  },
+];
+
+const INITIAL_SPELLS = [
+  {
+    id: 'spell-fireball',
+    name: 'Fireball',
+    category: 'spell',
+    rank: 3,
+    traditions: ['arcane', 'primal'],
+    cast: 2,
+    traits: ['concentrate', 'fire', 'manipulate'],
+    range: '500 feet',
+    area: '20-foot burst',
+    defense: 'basic Reflex',
+    summary: 'A roaring blast of fire deals 6d6 fire damage in a 20-foot burst (basic Reflex).',
+    description:
+      'A roaring blast of fire detonates at a spot you designate, dealing 6d6 fire damage to each creature in the area, with a basic Reflex save.',
+    heightened: [{ interval: '+1', text: 'The damage increases by 2d6.' }],
+    source: 'Player Core',
+  },
+  {
+    id: 'spell-heal',
+    name: 'Heal',
+    category: 'spell',
+    rank: 1,
+    traditions: ['divine', 'primal'],
+    cast: '1 to 3 actions',
+    traits: ['healing', 'manipulate', 'vitality'],
+    range: 'varies',
+    targets: '1 willing living creature or 1 undead creature',
+    summary: 'Channel vitality energy to restore 1d8 HP (touch), 1d8+8 HP (30 ft), or 1d8 HP in a 30-ft emanation.',
+    description:
+      'You channel vitality energy to heal the living or damage the undead. If the target is a willing living creature, you restore 1d8 Hit Points. If the target is undead, you deal that amount of vitality damage to it, and it gets a basic Fortitude save.\n\n1 Action: Range touch.\n2 Actions: Range 30 feet; restores an additional 8 Hit Points to a living target.\n3 Actions: Targets all living and undead creatures in a 30-foot emanation.',
+    heightened: [
+      {
+        interval: '+1',
+        text: 'The amount of healing or damage increases by 1d8, and the extra healing for the 2-action version increases by 8.',
+      },
+    ],
+    source: 'Player Core',
+  },
+  {
+    id: 'spell-fear',
+    name: 'Fear',
+    category: 'spell',
+    rank: 1,
+    traditions: ['arcane', 'divine', 'occult', 'primal'],
+    cast: 2,
+    traits: ['concentrate', 'emotion', 'fear', 'manipulate', 'mental'],
+    range: '30 feet',
+    targets: '1 creature',
+    defense: 'Will',
+    duration: 'varies',
+    summary: 'Plant fear in a creature within 30 feet, inflicting Frightened 1–3 on a failed Will save.',
+    description:
+      'You plant fear in the target; it must attempt a Will save.\n\nCritical Success: The target is unaffected.\nSuccess: The target is [[Frightened 1]].\nFailure: The target is [[Frightened 2]].\nCritical Failure: The target is [[Frightened 3]] and fleeing for 1 round.',
+    heightened: [{ interval: '3rd', text: 'You can target up to five creatures.' }],
+    source: 'Player Core',
+  },
+  {
+    id: 'spell-breathe-fire',
+    name: 'Breathe Fire',
+    category: 'spell',
+    rank: 1,
+    traditions: ['arcane', 'primal'],
+    cast: 2,
+    traits: ['concentrate', 'fire', 'manipulate'],
+    area: '15-foot cone',
+    defense: 'basic Reflex',
+    summary: 'A gout of flame sprays in a 15-foot cone, dealing 2d6 fire damage (basic Reflex).',
+    description:
+      'A gout of flame sprays out from your mouth. You deal 2d6 fire damage to creatures in the area, with a basic Reflex save.',
+    heightened: [{ interval: '+1', text: 'The damage increases by 2d6.' }],
+    source: 'Player Core',
+  },
+  {
+    id: 'spell-ignition',
+    name: 'Ignition',
+    category: 'spell',
+    rank: 0,
+    traditions: ['arcane', 'primal'],
+    cast: 2,
+    traits: ['attack', 'cantrip', 'concentrate', 'fire', 'manipulate'],
+    range: '30 feet',
+    targets: '1 creature',
+    defense: 'AC',
+    summary: 'Fire cantrip dealing 2d4 fire damage at 30 ft (or 2d6 in melee) on a spell attack roll.',
+    description:
+      'You snap your fingers and point at a target, which begins to smolder. Make a spell attack roll against the target’s AC, dealing 2d4 fire damage on a hit. If the target is within your melee reach, you can choose to make a melee spell attack with the flame instead of a ranged spell attack, which increases all the spell’s damage dice to d6s.\n\nCritical Success: The target takes double damage and 1d4 persistent fire damage.',
+    heightened: [
+      {
+        interval: '+1',
+        text: 'The initial damage increases by 1d4 and the persistent fire damage on a critical hit increases by 1d4.',
+      },
+    ],
+    source: 'Player Core',
+  },
+  {
+    id: 'spell-shield',
+    name: 'Shield',
+    category: 'spell',
+    rank: 0,
+    traditions: ['arcane', 'divine', 'occult'],
+    cast: 1,
+    traits: ['cantrip', 'concentrate', 'force'],
+    duration: 'until the start of your next turn',
+    summary: 'Gain a +1 circumstance bonus to AC and the ability to use the Shield Block reaction (Hardness 5).',
+    description:
+      'You raise a magical shield of force. This counts as using the Raise a Shield action, giving you a +1 circumstance bonus to AC until the start of your next turn, but it doesn’t require a hand to use.\n\nWhile the spell is in effect, you can use the Shield Block reaction with your magic shield (Hardness 5). After you use Shield Block, the spell ends and you can’t cast it again for 10 minutes.',
+    heightened: [
+      { interval: '3rd', text: 'The shield has Hardness 10.' },
+      { interval: '5th', text: 'The shield has Hardness 15.' },
+      { interval: '7th', text: 'The shield has Hardness 20.' },
+    ],
+    source: 'Player Core',
+  },
+];
+
+const INITIAL_FEATS = [
+  {
+    id: 'feat-reactive-strike',
+    name: 'Reactive Strike',
+    category: 'feat',
+    level: 1,
+    featType: 'class',
+    actions: 'reaction',
+    traits: ['fighter'],
+    trigger:
+      'A creature within your reach uses a manipulate action or a move action, makes a ranged attack, or leaves a square during a move action it’s using.',
+    summary: 'Make a melee Strike against a triggering creature; a critical hit disrupts manipulate actions.',
+    description:
+      'You lash out at a foe that leaves an opening. Make a melee Strike against the triggering creature. If your attack is a critical hit and the trigger was a manipulate action, you disrupt that action. This Strike doesn’t count toward your multiple attack penalty, and your multiple attack penalty doesn’t apply to this Strike.',
+    source: 'Player Core',
+  },
+  {
+    id: 'feat-intimidating-glare',
+    name: 'Intimidating Glare',
+    category: 'feat',
+    level: 1,
+    featType: 'skill',
+    actions: 'passive',
+    traits: ['general', 'skill'],
+    prerequisites: 'Trained in Intimidation',
+    summary: 'Demoralize with a glare (visual instead of auditory), ignoring shared language penalties.',
+    description:
+      'You can [[Demoralize]] with a mere glare. When you do, Demoralize loses the auditory trait and gains the visual trait, and you don’t take a penalty if the creature doesn’t understand your language.',
+    source: 'Player Core',
+  },
+  {
+    id: 'feat-battle-medicine',
+    name: 'Battle Medicine',
+    category: 'feat',
+    level: 1,
+    featType: 'skill',
+    actions: 1,
+    traits: ['general', 'healing', 'manipulate', 'skill'],
+    prerequisites: 'Trained in Medicine',
+    requirements: 'You are holding or wearing a healer’s toolkit.',
+    summary: 'Attempt a Medicine check (DC 15+) in combat to restore 2d8 HP; target is immune for 1 day.',
+    description:
+      'You can patch up wounds, even in combat. Attempt a Medicine check with the same DC as for Treat Wounds and restore the corresponding amount of HP; this doesn’t remove the [[Wounded]] condition. As with Treat Wounds, you can attempt checks against higher DCs if you have the minimum proficiency rank. The target is then temporarily immune to your Battle Medicine for 1 day.',
+    source: 'Player Core',
+  },
+  {
+    id: 'feat-sudden-charge',
+    name: 'Sudden Charge',
+    category: 'feat',
+    level: 1,
+    featType: 'class',
+    actions: 2,
+    traits: ['barbarian', 'fighter', 'flourish'],
+    summary: 'Stride twice, then make a melee Strike if within reach.',
+    description:
+      'With a quick sprint, you dash up to your foe and swing. Stride twice. If you end your movement within melee reach of at least one enemy, you can make a melee Strike against that enemy. You can use Sudden Charge while Burrowing, Climbing, Flying, or Swimming instead of Striding if you have the corresponding movement type.',
+    source: 'Player Core',
+  },
+  {
+    id: 'feat-toughness',
+    name: 'Toughness',
+    category: 'feat',
+    level: 1,
+    featType: 'general',
+    actions: 'passive',
+    traits: ['general'],
+    summary: 'Gain +1 max HP per level and reduce recovery check DC while Dying to 9 + Dying value.',
+    description:
+      'Your body can withstand more punishment than most before succumbing. Increase your maximum Hit Points by your level. The DC of recovery checks while [[Dying]] is equal to 9 + your dying condition value instead of 10 + your dying condition value.',
+    source: 'Player Core',
+  },
+  {
+    id: 'feat-fleet',
+    name: 'Fleet',
+    category: 'feat',
+    level: 1,
+    featType: 'general',
+    actions: 'passive',
+    traits: ['general'],
+    summary: 'Your Speed increases by 5 feet.',
+    description: 'You move more swiftly on foot. Your Speed increases by 5 feet.',
+    source: 'Player Core',
+  },
+];
+
+const INITIAL_EQUIPMENT = [
+  {
+    id: 'item-healing-potion-minor',
+    name: 'Healing Potion (Minor)',
+    category: 'equipment',
+    itemType: 'consumable',
+    level: 1,
+    price: '4 gp',
+    bulk: 'L',
+    usage: 'held in 1 hand',
+    activate: { actions: 1, traits: ['manipulate'] },
+    traits: ['consumable', 'healing', 'magical', 'potion', 'vitality'],
+    rarity: 'common',
+    summary: 'Drink to regain 1d8 Hit Points.',
+    description:
+      'A healing potion is a vial of a ruby-red liquid that imparts a tingling sensation as the warmth of life courses through you. When you drink a healing potion, you regain 1d8 Hit Points.',
+    source: 'GM Core',
+  },
+  {
+    id: 'item-elixer-of-life-minor',
+    name: 'Elixir of Life (Minor)',
+    category: 'equipment',
+    itemType: 'consumable',
+    level: 1,
+    price: '3 gp',
+    bulk: 'L',
+    usage: 'held in 1 hand',
+    activate: { actions: 1, traits: ['manipulate'] },
+    traits: ['alchemical', 'consumable', 'elixir', 'healing'],
+    rarity: 'common',
+    summary: 'Drink to regain 1d6 HP and gain +1 item bonus to saves vs. diseases and poisons for 10 minutes.',
+    description:
+      'Elixirs of life accelerate a living creature’s natural healing processes and immune system. Upon drinking this elixir, you regain 1d6 Hit Points and gain a +1 item bonus to saving throws against diseases and poisons for 10 minutes.',
+    source: 'GM Core',
+  },
+  {
+    id: 'item-alchemists-fire-lesser',
+    name: "Alchemist's Fire (Lesser)",
+    category: 'equipment',
+    itemType: 'consumable',
+    level: 1,
+    price: '3 gp',
+    bulk: 'L',
+    usage: 'held in 1 hand',
+    traits: ['alchemical', 'bomb', 'consumable', 'fire', 'splash'],
+    rarity: 'common',
+    summary: 'Thrown bomb (20 ft) dealing 1d8 fire damage, 1 persistent fire damage, and 1 fire splash.',
+    description:
+      "Alchemist's fire is a combination of volatile liquids that ignite when exposed to the air. You deal 1d8 fire damage, 1 persistent fire damage, and 1 fire splash damage.",
+    source: 'Player Core 2',
+  },
+  {
+    id: 'item-scroll-of-heal-1',
+    name: 'Scroll of Heal (1st)',
+    category: 'equipment',
+    itemType: 'consumable',
+    level: 1,
+    price: '4 gp',
+    bulk: 'L',
+    usage: 'held in 1 hand',
+    activate: { actions: 'Cast a Spell', traits: [] },
+    traits: ['consumable', 'magical', 'scroll'],
+    rarity: 'common',
+    summary: 'A single-use scroll containing the 1st-rank [[Heal]] spell.',
+    description:
+      'Casting a spell from a scroll requires holding the scroll in one hand and using the Cast a Spell activity. This scroll contains the 1st-rank [[Heal]] spell.',
+    source: 'GM Core',
+  },
+  {
+    id: 'item-steel-shield',
+    name: 'Steel Shield',
+    category: 'equipment',
+    itemType: 'shield',
+    level: 0,
+    price: '2 gp',
+    bulk: '1',
+    usage: 'held in 1 hand',
+    traits: [],
+    rarity: 'common',
+    stats: { acBonus: 2, hardness: 5, hp: 20, bt: 10 },
+    summary: 'Grants +2 circumstance bonus to AC when raised (Hardness 5, HP 20, BT 10).',
+    description:
+      'Like wooden shields, steel shields come in a variety of shapes and sizes. Though more expensive than wooden shields, they are much more durable.',
+    source: 'Player Core',
+  },
+  {
+    id: 'item-healers-toolkit',
+    name: "Healer's Toolkit",
+    category: 'equipment',
+    itemType: 'gear',
+    level: 0,
+    price: '5 gp',
+    bulk: '1',
+    usage: 'worn',
+    traits: [],
+    rarity: 'common',
+    summary: 'Required for [[Battle Medicine]], Treat Wounds, Administer First Aid, and Treat Disease.',
+    description:
+      "This kit of bandages, herbs, and suturing tools is necessary for Medicine checks to Administer First Aid, Treat Disease, Treat Poison, Treat Wounds, or use [[Battle Medicine]]. If you wear your healer's toolkit, you can draw and replace it as part of the action that uses it.",
+    source: 'Player Core',
+  },
+  {
+    id: 'item-backpack',
+    name: 'Backpack',
+    category: 'equipment',
+    itemType: 'gear',
+    level: 0,
+    price: '1 sp',
+    bulk: '—',
+    usage: 'worn',
+    traits: [],
+    rarity: 'common',
+    summary: 'Holds up to 4 Bulk of items; the first 2 Bulk stored inside do not count against your Bulk limits.',
+    description:
+      'A backpack holds up to 4 Bulk of items. If you’re carrying or stowing the pack rather than wearing it on your back, its Bulk is light instead of negligible. The first 2 Bulk of items stowed in your backpack don’t count against your Bulk limits.',
+    source: 'Player Core',
+  },
+  {
+    id: 'item-dogslicer',
+    name: 'Dogslicer',
+    category: 'equipment',
+    itemType: 'weapon',
+    level: 0,
+    price: '1 sp',
+    bulk: 'L',
+    usage: 'held in 1 hand',
+    traits: ['agile', 'backstabber', 'finesse', 'goblin', 'uncommon'],
+    rarity: 'uncommon',
+    stats: { damage: '1d6 S', category: 'Martial Melee' },
+    summary: 'Martial melee weapon (1d6 S; agile, backstabber, finesse, goblin).',
+    description:
+      'This short, curved, and often crude blade is a favorite weapon of goblins. Most dogslicers have holes drilled into them to reduce the weight of the blade.',
+    source: 'Player Core',
+  },
+];
+
+const INITIAL_RULES = [
+  {
+    id: 'condition-off-guard',
+    name: 'Off-Guard',
+    category: 'condition',
+    traits: [],
+    summary: 'You take a -2 circumstance penalty to AC.',
+    description:
+      'You are distracted or otherwise unable to focus your full attention on defense. You take a -2 circumstance penalty to AC. Some effects give you the Off-Guard condition only to certain creatures or against certain attacks (such as flanking or being [[Prone]]).',
+    source: 'Player Core',
+  },
+  {
+    id: 'condition-frightened',
+    name: 'Frightened',
+    category: 'condition',
+    traits: [],
+    summary:
+      'Take a status penalty equal to the value to all checks and DCs. Decreases by 1 at the end of your turn.',
+    description:
+      'You are gripped by fear and struggle to control your nerves. The Frightened condition always includes a value. You take a status penalty equal to this value to all your checks and DCs. Unless specified otherwise, at the end of each of your turns, the value of your Frightened condition decreases by 1.',
+    source: 'Player Core',
+  },
+  {
+    id: 'condition-prone',
+    name: 'Prone',
+    category: 'condition',
+    traits: [],
+    summary:
+      'You are [[Off-Guard]] and take a -2 circumstance penalty to attack rolls. The only move actions you can use are Crawl and Stand.',
+    description:
+      'You are lying on the ground. You are [[Off-Guard]] and take a -2 circumstance penalty to attack rolls. The only move actions you can use while Prone are Crawl and Stand. Standing up ends the Prone condition. You can Take Cover while Prone to hunker down and gain greater cover against ranged attacks.',
+    source: 'Player Core',
+  },
+  {
+    id: 'condition-wounded',
+    name: 'Wounded',
+    category: 'condition',
+    traits: [],
+    summary:
+      'If you gain the [[Dying]] condition while Wounded, increase your [[Dying]] condition value by your Wounded value.',
+    description:
+      'You have been seriously injured. If you lose the [[Dying]] condition and do not already have the Wounded condition, you become Wounded 1. If you already have the Wounded condition when you lose the [[Dying]] condition, your Wounded condition value increases by 1.\n\nIf you gain the [[Dying]] condition while Wounded, increase your [[Dying]] condition value by your Wounded value.\n\nThe Wounded condition ends if someone successfully restores Hit Points to you using Treat Wounds, or if you are restored to full Hit Points and rest for 10 minutes.',
+    source: 'Player Core',
+  },
+  {
+    id: 'condition-dying',
+    name: 'Dying',
+    category: 'condition',
+    traits: [],
+    summary:
+      'You are Unconscious and must attempt a recovery check at the start of your turn. At Dying 4, you die.',
+    description:
+      'You are bleeding out or otherwise at death’s door. While you have this condition, you are Unconscious. Dying always includes a value, and if it ever reaches Dying 4, you die. If you’re Dying, you must attempt a recovery check at the start of your turn to determine whether you get better or worse. Your Dying condition increases by 1 if you take damage while Dying, or by 2 if you take damage from an enemy’s critical hit or a critical failure on your save.\n\nYou lose the Dying condition automatically and wake up if you ever have 1 Hit Point or more. Any time you lose the Dying condition, you gain the [[Wounded|Wounded 1]] condition, or increase your [[Wounded]] condition value by 1 if you already have that condition.',
+    source: 'Player Core',
+  },
+  {
+    id: 'condition-clumsy',
+    name: 'Clumsy',
+    category: 'condition',
+    traits: [],
+    summary:
+      'Take a status penalty equal to the value to Dexterity-based checks and DCs (including AC and Reflex saves).',
+    description:
+      'Your movements become clumsy and inexact. Clumsy always includes a value. You take a status penalty equal to the condition value to Dexterity-based checks and DCs, including AC, Reflex saves, ranged attack rolls, and skill checks using Acrobatics, Stealth, and Thievery.',
+    source: 'Player Core',
+  },
+  {
+    id: 'condition-enfeebled',
+    name: 'Enfeebled',
+    category: 'condition',
+    traits: [],
+    summary:
+      'Take a status penalty equal to the value to Strength-based rolls and DCs (including melee attack and damage rolls).',
+    description:
+      'You are physically weakened. Enfeebled always includes a value. When you are Enfeebled, you take a status penalty equal to the condition value to Strength-based rolls and DCs, including Strength-based melee attack rolls, Strength-based damage rolls, and Athletics checks.',
+    source: 'Player Core',
+  },
+  {
+    id: 'condition-sickened',
+    name: 'Sickened',
+    category: 'condition',
+    traits: [],
+    summary:
+      'Take a status penalty equal to the value to all checks and DCs. Cannot ingest anything; spend 1 action to retch (Fortitude save).',
+    description:
+      'You feel ill. Sickened always includes a value. You take a status penalty equal to this value on all your checks and DCs. You cannot willingly ingest anything—including elixirs and potions—while Sickened. You can spend a single action retching in an attempt to recover, attempting a Fortitude save against the DC of the effect that made you Sickened.',
+    source: 'Player Core',
+  },
+  {
+    id: 'condition-stunned',
+    name: 'Stunned',
+    category: 'condition',
+    traits: [],
+    summary:
+      'You cannot act. If Stunned has a value, lose that many actions when you regain actions at the start of your turn.',
+    description:
+      'You have become senseless. You cannot act while Stunned. Stunned usually includes a value, which indicates how many total actions you lose, possibly over multiple turns, from being Stunned. Each time you regain actions, reduce the number you regain by your Stunned value, then reduce your Stunned value by the number of actions you lost.',
+    source: 'Player Core',
+  },
+  {
+    id: 'action-demoralize',
+    name: 'Demoralize',
+    category: 'action',
+    actions: 1,
+    traits: ['auditory', 'concentrate', 'emotion', 'fear', 'mental'],
+    summary:
+      'Attempt an Intimidation check against a target’s Will DC within 30 ft to inflict [[Frightened 1]] (or [[Frightened 2]] on a crit).',
+    description:
+      'With a sudden shout, a well-timed taunt, or a cutting put-down, you can shake an enemy’s resolve. Choose a creature within 30 feet of you who you are aware of. Attempt an Intimidation check against that target’s Will DC. Critical Success: Target becomes [[Frightened 2]]. Success: Target becomes [[Frightened 1]]. Regardless of result, the target is temporarily immune to your Demoralize for 10 minutes.',
+    source: 'Player Core',
+  },
+  {
+    id: 'action-step',
+    name: 'Step',
+    category: 'action',
+    actions: 1,
+    traits: ['move'],
+    summary: 'Carefully move 5 feet without triggering reactions based on movement.',
+    description:
+      'You carefully move 5 feet. Unlike most types of movement, Stepping does not trigger reactions, such as [[Reactive Strike]], that can be triggered by move actions or upon leaving or entering a square. You cannot Step into difficult terrain, and you cannot Step using a Speed other than your land Speed.',
+    source: 'Player Core',
+  },
+  {
+    id: 'trait-agile',
+    name: 'Agile',
+    category: 'trait',
+    traits: [],
+    summary:
+      'Multiple attack penalty is -4 on the second attack and -8 on the third and subsequent attacks (instead of -5 / -10).',
+    description:
+      'The multiple attack penalty you take with this weapon on the second attack on your turn is -4 instead of -5, and -8 instead of -10 on the third and subsequent attacks in the turn.',
+    source: 'Player Core',
+  },
+  {
+    id: 'trait-backstabber',
+    name: 'Backstabber',
+    category: 'trait',
+    traits: [],
+    summary:
+      'When you hit an [[Off-Guard]] creature, this weapon deals 1 extra precision damage (2 if it has a +3 weapon potency rune).',
+    description:
+      'When you hit an [[Off-Guard]] creature, this weapon deals 1 precision damage in addition to its normal damage. The precision damage increases to 2 if the weapon is a +3 weapon.',
+    source: 'Player Core',
+  },
+  {
+    id: 'trait-finesse',
+    name: 'Finesse',
+    category: 'trait',
+    traits: [],
+    summary: 'You can use your Dexterity modifier instead of Strength on attack rolls with this melee weapon.',
+    description:
+      'You can use your Dexterity modifier instead of your Strength modifier on attack rolls using this melee weapon. You still calculate damage using Strength.',
+    source: 'Player Core',
+  },
+  {
+    id: 'trait-reach',
+    name: 'Reach',
+    category: 'trait',
+    traits: [],
+    summary: 'This weapon or attack can strike creatures further away than your normal reach (typically 10 feet).',
+    description:
+      'This weapon is long and can be used to attack creatures up to 10 feet away instead of only adjacent creatures. For creatures that already have reach with the limb or limbs that wield the weapon, the weapon increases their reach by 5 feet.',
+    source: 'Player Core',
+  },
+  {
+    id: 'trait-sweep',
+    name: 'Sweep',
+    category: 'trait',
+    traits: [],
+    summary: '+1 circumstance bonus to attack roll if you already attempted to attack a different target this turn.',
+    description:
+      'This weapon makes wide sweeping or spinning attacks, making it easier to attack multiple enemies. When you attack with this weapon, you gain a +1 circumstance bonus to your attack roll if you already attempted to attack a different target this turn using this weapon.',
+    source: 'Player Core',
+  },
+  {
+    id: 'trait-forceful',
+    name: 'Forceful',
+    category: 'trait',
+    traits: [],
+    summary:
+      'Deals extra circumstance damage equal to weapon damage dice on the 2nd attack, and twice the dice on 3rd+ attacks.',
+    description:
+      'This weapon becomes more dangerous as you build momentum. When you attack with it more than once on your turn, the second attack gains a circumstance bonus to damage equal to the number of weapon damage dice, and each subsequent attack gains a circumstance bonus to damage equal to double the number of weapon damage dice.',
+    source: 'Player Core',
+  },
+  {
+    id: 'trait-deadly',
+    name: 'Deadly',
+    category: 'trait',
+    traits: [],
+    summary: 'On a critical hit, add one weapon damage die of the listed size after doubling damage.',
+    description:
+      'On a critical hit, the weapon adds a weapon damage die of the listed size. Roll this after doubling the weapon’s damage. This increases to two dice if the weapon has a greater striking rune and three dice if the weapon has a major striking rune.',
+    source: 'Player Core',
+  },
+  {
+    id: 'trait-trip',
+    name: 'Trip',
+    category: 'trait',
+    traits: [],
+    summary:
+      'You can use this weapon to Trip with Athletics even without a free hand, adding its item bonus to the check.',
+    description:
+      'You can use this weapon to Trip with the Athletics skill even if you don’t have a free hand. This uses the weapon’s reach (if different from your own) and adds the weapon’s item bonus to attack rolls as an item bonus to the Athletics check. On a critical failure, you can drop the weapon instead of falling [[Prone]].',
+    source: 'Player Core',
+  },
+  {
+    id: 'trait-concentrate',
+    name: 'Concentrate',
+    category: 'trait',
+    traits: [],
+    summary: 'An action with this trait requires a degree of mental concentration and discipline.',
+    description:
+      'An action with this trait requires a degree of mental concentration and discipline. Certain effects, such as a barbarian’s Rage, prevent you from using actions with the concentrate trait.',
+    source: 'Player Core',
+  },
+  {
+    id: 'trait-manipulate',
+    name: 'Manipulate',
+    category: 'trait',
+    traits: [],
+    summary: 'You must physically manipulate an item or make gestures; triggers reactions like Reactive Strike.',
+    description:
+      'You must physically manipulate an item or make gestures to use an action with this trait. Creatures without a suitable appendage can’t perform actions with this trait. Manipulate actions often trigger reactions such as [[Reactive Strike]].',
+    source: 'Player Core',
+  },
+  {
+    id: 'trait-flourish',
+    name: 'Flourish',
+    category: 'trait',
+    traits: [],
+    summary: 'You can use only one action with the flourish trait per turn.',
+    description:
+      'Flourish actions are techniques that require too much exertion to perform a large number in a row. You can use only 1 action with the flourish trait per turn.',
+    source: 'Player Core',
+  },
+  {
+    id: 'trait-consumable',
+    name: 'Consumable',
+    category: 'trait',
+    traits: [],
+    summary: 'An item with this trait can be used only once. Unless stated otherwise, it’s destroyed after activation.',
+    description:
+      'An item with this trait can be used only once. Unless stated otherwise, it’s destroyed after you activate it. Consumable items include alchemical items and magical consumables such as scrolls and talismans.',
+    source: 'Player Core',
+  },
+  {
+    id: 'trait-splash',
+    name: 'Splash',
+    category: 'trait',
+    traits: [],
+    summary: 'Deals listed splash damage to the target and all creatures within 5 feet on a hit (or target only on a fail).',
+    description:
+      'When you use a thrown weapon with the splash trait, you don’t add your Strength modifier to the damage roll. If an attack with a splash weapon fails, succeeds, or critically succeeds, all creatures within 5 feet of the target (including the target) take the listed splash damage. On a critical failure, the weapon misses entirely, dealing no splash damage.',
+    source: 'Player Core',
+  },
+];
+
+const INITIAL_TABLES = [
+  {
+    id: 'table-dc-by-level',
+    name: 'DCs by Level & Simple DCs',
+    category: 'table',
+    tags: ['dc', 'level', 'simple', 'difficulty', 'adjustments', 'gm-screen'],
+    summary: 'Level-Based DCs (0–10), Simple Proficiency DCs, and Difficulty Adjustments.',
+    sections: [
+      {
+        title: 'Simple DCs',
+        headers: ['Proficiency', 'Untrained', 'Trained', 'Expert', 'Master', 'Legendary'],
+        rows: [['DC', '10', '15', '20', '30', '40']],
+      },
+      {
+        title: 'Level-Based DCs',
+        headers: ['Level', 'DC', 'Level', 'DC', 'Level', 'DC'],
+        rows: [
+          ['0', '14', '4', '19', '8', '24'],
+          ['1', '15', '5', '20', '9', '26'],
+          ['2', '16', '6', '22', '10', '27'],
+          ['3', '18', '7', '23', '11', '28'],
+        ],
+      },
+      {
+        title: 'Difficulty Adjustments',
+        headers: ['Incredibly Easy', 'Very Easy', 'Easy', 'Hard', 'Very Hard', 'Incredibly Hard'],
+        rows: [['−10', '−5', '−2', '+2', '+5', '+10']],
+      },
+    ],
+    source: 'GM Core',
+  },
+  {
+    id: 'table-cover',
+    name: 'Cover & Take Cover',
+    category: 'table',
+    tags: ['cover', 'ac', 'reflex', 'stealth', 'hiding', 'gm-screen'],
+    summary: 'Circumstance bonuses to AC, Reflex saves, and Stealth for Lesser, Standard, and Greater Cover.',
+    sections: [
+      {
+        headers: ['Cover Type', 'AC / Ref / Stealth', 'Typical Source'],
+        rows: [
+          ['Lesser', '+1 (AC only)', 'Creature in the way of a ranged attack'],
+          ['Standard', '+2 (all)', 'Low wall, pillar, tree trunk, corner (allows Hide)'],
+          ['Greater', '+4 (all)', 'Arrow slit, or using Take Cover while in Standard Cover or [[Prone]]'],
+        ],
+        footnotes: [
+          'Take Cover (1 action) increases Standard Cover to Greater Cover, or grants Standard Cover if you would otherwise have none while Prone against ranged attacks.',
+        ],
+      },
+    ],
+    source: 'Player Core',
+  },
+  {
+    id: 'table-falling',
+    name: 'Falling Damage & Grab an Edge',
+    category: 'table',
+    tags: ['fall', 'falling', 'bludgeoning', 'prone', 'edge', 'gm-screen'],
+    summary: 'Bludgeoning damage taken from falling 5+ feet and landing Prone.',
+    sections: [
+      {
+        headers: ['Fall Distance', 'Damage', 'Effect'],
+        rows: [
+          ['5 feet or less', 'None', 'Land on your feet'],
+          ['More than 5 feet', 'Half distance (bludgeoning)', 'Land [[Prone]] if you take any damage'],
+          ['Into water / snow', 'Reduce distance by 20–30 ft', 'Soft landing reduces effective fall height'],
+          ['Max Damage', '750 bludgeoning', 'At 1,500+ feet (terminal velocity)'],
+        ],
+        footnotes: [
+          'Grab an Edge (Reaction): Attempt a Reflex save against the Climb DC to catch yourself and stop falling.',
+        ],
+      },
+    ],
+    source: 'Player Core',
+  },
+  {
+    id: 'table-recall-knowledge',
+    name: 'Recall Knowledge',
+    category: 'table',
+    tags: ['recall', 'knowledge', 'lore', 'rarity', 'identify', 'creature', 'gm-screen'],
+    summary: 'Rarity DC adjustments and Lore skill adjustments for identifying creatures and topics.',
+    sections: [
+      {
+        title: 'Rarity DC Adjustments',
+        headers: ['Rarity', 'DC Adjustment', 'Example'],
+        rows: [
+          ['Common', 'Standard', 'Goblin Warrior, Orc Brute'],
+          ['Uncommon', '+2 (Hard)', 'Regional monster or uncommon spell'],
+          ['Rare', '+5 (Very Hard)', 'Ancient relic or rare aberration'],
+          ['Unique', '+10 (Incredibly Hard)', 'Named boss or singular artifact'],
+        ],
+      },
+      {
+        title: 'Lore & Repeated Checks',
+        headers: ['Situation', 'DC Adjustment'],
+        rows: [
+          ['Unspecific Lore (e.g., Undead Lore)', '−2 (Easy)'],
+          ['Specific Lore (e.g., Skeleton Lore)', '−5 (Very Easy)'],
+          ['Additional questions (same subject)', 'Increase difficulty by 1 step per success'],
+        ],
+      },
+    ],
+    source: 'Player Core / GM Core',
+  },
+];
+
+const INITIAL_HAZARDS = [
+  {
+    id: 'hidden-pit',
+    name: 'Hidden Pit',
+    level: 0,
+    complexity: 'simple',
+    traits: ['mechanical', 'trap'],
+    rarity: 'common',
+    source: 'GM Core',
+    stealth: { dc: 18, details: '(or 0 if the trapdoor is disabled or broken)' },
+    description:
+      'A wooden trapdoor covered in leaves, dirt, or a thin rug conceals a 20-foot-deep pit.',
+    disable: ['Thievery DC 12 to remove the trapdoor'],
+    defenses: {
+      ac: 10,
+      hardness: 3,
+      hp: 12,
+      bt: 6,
+      fort: 1,
+      ref: 1,
+      immunities: ['critical hits', 'object immunities', 'precision damage'],
+    },
+    strikes: [],
+    abilities: [
+      {
+        name: 'Pitfall',
+        actionType: 'reaction',
+        traits: [],
+        description:
+          'Trigger: A creature walks onto the trapdoor. Effect: The triggering creature falls in and takes 10 bludgeoning damage (landing [[Prone]]). The creature can use Grab an Edge (DC 14 Reflex) to avoid falling.',
+      },
+    ],
+    reset: 'Creatures can still fall into the pit, but the trapdoor must be reset manually for the pit to become hidden again.',
+  },
+  {
+    id: 'spear-launcher',
+    name: 'Spear Launcher',
+    level: 2,
+    complexity: 'simple',
+    traits: ['mechanical', 'trap'],
+    rarity: 'common',
+    source: 'GM Core',
+    stealth: { dc: 20, minProficiency: 'trained' },
+    description:
+      'A wall socket disguised as a decorative relief fires a spring-loaded spear when a floor tile is depressed.',
+    disable: ['Thievery DC 18 (trained) on the floor tile or wall socket'],
+    defenses: {
+      ac: 18,
+      hardness: 8,
+      hp: 32,
+      bt: 16,
+      fort: 11,
+      ref: 5,
+      immunities: ['critical hits', 'object immunities', 'precision damage'],
+    },
+    strikes: [
+      {
+        name: 'Spear',
+        type: 'ranged',
+        bonus: 14,
+        traits: ['deadly d8'],
+        damage: '2d6+6 piercing',
+      },
+    ],
+    abilities: [
+      {
+        name: 'Spear Launch',
+        actionType: 'reaction',
+        traits: [],
+        description:
+          'Trigger: Pressure is applied to the floor tile. Effect: The trap makes a ranged Spear Strike against the triggering creature.',
+      },
+    ],
+    reset: 'Manual; requires reloading a spear and resetting the spring (1 minute).',
+  },
+  {
+    id: 'spinning-blade-pillar',
+    name: 'Spinning Blade Pillar',
+    level: 4,
+    complexity: 'complex',
+    traits: ['mechanical', 'trap'],
+    rarity: 'common',
+    source: 'GM Core',
+    stealth: { mod: 12, minProficiency: 'trained', details: '(DC 22 to spot before triggering)' },
+    description:
+      'A 5-foot-wide stone column set with recessed horizontal slots erupts with whirling steel blades across the corridor.',
+    disable: [
+      'Thievery DC 21 (trained) on the base plate to jam the gears (requires 2 successes)',
+    ],
+    defenses: {
+      ac: 21,
+      hardness: 11,
+      hp: 44,
+      bt: 22,
+      fort: 14,
+      ref: 8,
+      immunities: ['critical hits', 'object immunities', 'precision damage'],
+    },
+    strikes: [
+      {
+        name: 'Whirling Blade',
+        type: 'melee',
+        bonus: 15,
+        traits: ['reach 10 feet', 'sweep'],
+        damage: '2d8+5 slashing',
+      },
+    ],
+    abilities: [
+      {
+        name: 'Spring Blades',
+        actionType: 'reaction',
+        traits: [],
+        description:
+          'Trigger: A creature moves within 10 feet of the pillar. Effect: The pillar spins to life, making a Whirling Blade Strike against the triggering creature, and then rolls initiative.',
+      },
+    ],
+    routine:
+      '(3 actions) The pillar spins rapidly, making up to three Whirling Blade Strikes against creatures within 10 feet (normal multiple attack penalty applies, modified by [[Sweep]]). Creatures hit are pushed 5 feet away; on a critical hit they also fall [[Prone]].',
+    reset: 'The pillar deactivates and resets automatically after 1 minute if no creatures remain within 10 feet.',
+  },
+];
+
+const INITIAL_ENCOUNTERS = [
+  {
+    id: 'enc-goblin-ambush',
+    name: 'A1. Roadside Goblin Ambush',
+    partyLevel: 1,
+    notes:
+      'Goblin Pyro starts behind the overturned cart (Standard Cover). Warriors use Goblin Scuttle to flank.',
+    creatures: [
+      { id: 'goblin-pyro', count: 1 },
+      { id: 'goblin-warrior', count: 2 },
+    ],
+    hazards: [{ id: 'hidden-pit', count: 1 }],
+  },
+  {
+    id: 'enc-crypt-gauntlet',
+    name: 'B3. Crypt Hallway Gauntlet',
+    partyLevel: 2,
+    notes:
+      'Spear Launcher triggers on the center flagstone. Skeletons emerge from alcoves once combat starts.',
+    creatures: [
+      { id: 'skeleton-guard', count: 3 },
+      { id: 'orc-brute', count: 1 },
+    ],
+    hazards: [{ id: 'spear-launcher', count: 1 }],
+  },
+  {
+    id: 'enc-ogre-sanctum',
+    name: 'C2. Ogre & Blade Pillar',
+    partyLevel: 3,
+    notes:
+      'Ogre tries to Brutal Shove PCs within 10 feet of the Spinning Blade Pillar to trigger Spring Blades.',
+    creatures: [{ id: 'ogre-warrior', count: 1 }],
+    hazards: [{ id: 'spinning-blade-pillar', count: 1 }],
+  },
+];
+
+const INITIAL_COMBATANTS = [
+  {
+    instanceId: 'pc-1',
+    name: 'Valeros',
+    isPC: true,
+    initiative: 19,
+    hp: 22,
+    maxHp: 22,
+    tempHp: 0,
+    ac: 19,
+    conditions: [],
+  },
+  {
+    instanceId: 'npc-1',
+    creatureId: 'goblin-pyro',
+    name: 'Goblin Pyro',
+    isPC: false,
+    initiative: 16,
+    hp: 15,
+    maxHp: 15,
+    tempHp: 0,
+    ac: 16,
+    conditions: [{ id: 'c1', name: 'Frightened', value: 1, rounds: null }],
+  },
+  {
+    instanceId: 'pc-2',
+    name: 'Kyra',
+    isPC: true,
+    initiative: 14,
+    hp: 18,
+    maxHp: 18,
+    tempHp: 0,
+    ac: 17,
+    conditions: [],
+  },
+  {
+    instanceId: 'npc-2',
+    creatureId: 'orc-brute',
+    name: 'Orc Brute',
+    isPC: false,
+    initiative: 11,
+    hp: 15,
+    maxHp: 15,
+    tempHp: 0,
+    ac: 15,
+    conditions: [{ id: 'c2', name: 'Off-Guard', value: null, rounds: 1 }],
+  },
+];
+
+const COMMON_CONDITIONS = [
+  { name: 'Off-Guard', valued: false },
+  { name: 'Frightened', valued: true },
+  { name: 'Prone', valued: false },
+  { name: 'Clumsy', valued: true },
+  { name: 'Enfeebled', valued: true },
+  { name: 'Sickened', valued: true },
+  { name: 'Stunned', valued: true },
+  { name: 'Wounded', valued: true },
+];
+
+// ============================================================================
+// 2. HELPERS & ACTION GLYPHS
+// ============================================================================
+
+const fmtMod = (n) => (n >= 0 ? `+${n}` : `${n}`);
+
+const rollD20 = (mod = 0) => Math.floor(Math.random() * 20) + 1 + mod;
+
+// Standard PF2e XP budget calculator (4-PC baseline)
+const XP_BY_LEVEL_DIFF = {
+  '-4': 10,
+  '-3': 15,
+  '-2': 20,
+  '-1': 30,
+  0: 40,
+  1: 60,
+  2: 80,
+  3: 120,
+  4: 160,
+};
+
+function getEntityXp(level, partyLevel, isSimpleHazard = false) {
+  const diff = Math.max(-4, Math.min(4, level - partyLevel));
+  const base = XP_BY_LEVEL_DIFF[diff] ?? 40;
+  return isSimpleHazard ? Math.round(base / 5) : base;
+}
+
+function calcEncounterBudget(encounter, creaturesMap, hazardsMap) {
+  const partyLevel = encounter.partyLevel ?? 1;
+  let xp = 0;
+
+  for (const entry of encounter.creatures || []) {
+    const c = creaturesMap.get(entry.id);
+    if (c) xp += getEntityXp(c.level, partyLevel, false) * (entry.count || 1);
+  }
+  for (const entry of encounter.hazards || []) {
+    const h = hazardsMap.get(entry.id);
+    if (h) xp += getEntityXp(h.level, partyLevel, h.complexity === 'simple') * (entry.count || 1);
+  }
+
+  let threat = 'Trivial';
+  let badgeClass = 'bg-[#EFF6F3] text-[#2B5B4C] border-[#2B5B4C]/25';
+  if (xp >= 160) {
+    threat = 'Extreme';
+    badgeClass = 'bg-[#8C2318] text-[#FAF9F6] border-[#8C2318]';
+  } else if (xp >= 120) {
+    threat = 'Severe';
+    badgeClass = 'bg-[#FBF2F0] text-[#8C2318] border-[#8C2318]/35';
+  } else if (xp >= 80) {
+    threat = 'Moderate';
+    badgeClass = 'bg-[#FAF4E6] text-[#6B4A10] border-[#D8BE87]';
+  } else if (xp >= 60) {
+    threat = 'Low';
+    badgeClass = 'bg-[#EEF2F7] text-[#273E63] border-[#273E63]/25';
+  }
+
+  return { xp, threat, badgeClass };
+}
+
+// Authentic Pathfinder 2e geometric action glyphs (diamond + chevrons, hollow free, angular reaction)
+const ActionIcon = ({ type, className = 'h-3.5 w-auto' }) => {
+  if (!type || type === 'passive') return null;
+
+  if (type === 1 || type === '1') {
+    return (
+      <svg viewBox="0 0 20 20" className={`inline-block shrink-0 ${className}`} aria-label="1 Action">
+        <polygon points="1.5,10 6,5.5 10.5,10 6,14.5" fill="currentColor" />
+        <polygon points="9.2,2.2 17,10 9.2,17.8 7.3,15.9 13.2,10 7.3,4.1" fill="currentColor" />
+      </svg>
+    );
+  }
+  if (type === 2 || type === '2') {
+    return (
+      <svg viewBox="0 0 26 20" className={`inline-block shrink-0 ${className}`} aria-label="2 Actions">
+        <polygon points="1.5,10 6,5.5 10.5,10 6,14.5" fill="currentColor" />
+        <polygon points="9.2,2.2 17,10 9.2,17.8 7.3,15.9 13.2,10 7.3,4.1" fill="currentColor" />
+        <polygon points="15.2,2.2 23,10 15.2,17.8 13.3,15.9 19.2,10 13.3,4.1" fill="currentColor" />
+      </svg>
+    );
+  }
+  if (type === 3 || type === '3') {
+    return (
+      <svg viewBox="0 0 32 20" className={`inline-block shrink-0 ${className}`} aria-label="3 Actions">
+        <polygon points="1.5,10 6,5.5 10.5,10 6,14.5" fill="currentColor" />
+        <polygon points="9.2,2.2 17,10 9.2,17.8 7.3,15.9 13.2,10 7.3,4.1" fill="currentColor" />
+        <polygon points="15.2,2.2 23,10 15.2,17.8 13.3,15.9 19.2,10 13.3,4.1" fill="currentColor" />
+        <polygon points="21.2,2.2 29,10 21.2,17.8 19.3,15.9 25.2,10 19.3,4.1" fill="currentColor" />
+      </svg>
+    );
+  }
+  if (type === 'reaction') {
+    return (
+      <svg viewBox="0 0 22 20" className={`inline-block shrink-0 ${className}`} aria-label="Reaction">
+        <path
+          d="M 6.5 16 L 3.5 13 L 3.5 7.5 L 8 3 L 14 3 L 18.5 7.5 L 18.5 13 L 14.5 13"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.6"
+          strokeLinejoin="miter"
+        />
+        <polygon points="15.5,8.2 9.2,13 15.5,17.8 13.8,13" fill="currentColor" />
+      </svg>
+    );
+  }
+  if (type === 'free') {
+    return (
+      <svg viewBox="0 0 20 20" className={`inline-block shrink-0 ${className}`} aria-label="Free Action">
+        <polygon
+          points="2.2,10 6,6.2 9.8,10 6,13.8"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinejoin="miter"
+        />
+        <polygon
+          points="9.2,2.5 16.7,10 9.2,17.5 7.4,15.7 13.1,10 7.4,4.3"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinejoin="miter"
+        />
+      </svg>
+    );
+  }
+  return null;
+};
+
+const CastIndicator = ({ cast, className = 'h-3.5 w-auto' }) => {
+  if (cast === 1 || cast === 2 || cast === 3 || cast === 'reaction' || cast === 'free') {
+    return <ActionIcon type={cast} className={className} />;
+  }
+  if (typeof cast === 'string' && cast.trim()) {
+    return (
+      <span className="text-[11px] font-semibold text-[#57534C] px-1.5 py-0.5 rounded-[2px] bg-[#ECE8DF]">
+        {cast}
+      </span>
+    );
+  }
+  return null;
+};
+
+// Resolve inline tooltip terms ("Frightened 2", "deadly d10", "reach 10 feet", "Step|Steps", "Fireball", "Reactive Strike", "Healing Potion (Minor)")
+function lookupRuleTerm(rawTerm, rulesMap) {
+  if (!rawTerm) return null;
+  const term = rawTerm.split('|')[0].trim().toLowerCase();
+  if (rulesMap.has(term)) return rulesMap.get(term);
+  const strippedNum = term.replace(/\s+\d+$/, '');
+  if (rulesMap.has(strippedNum)) return rulesMap.get(strippedNum);
+  const firstWord = term.split(/\s+/)[0];
+  if (rulesMap.has(firstWord)) return rulesMap.get(firstWord);
+  return null;
+}
+
+// Golden-rule clauses for high-frequency combat conditions so parser/import errors are caught immediately
+const REQUIRED_RULE_CLAUSES = {
+  'condition-wounded': ['dying', 'increase', 'treat wounds', '10 minutes'],
+  'condition-dying': ['recovery check', 'dying 4', 'wounded'],
+  'condition-frightened': ['status penalty', 'end of each of your turns', 'decreases by 1'],
+  'condition-off-guard': ['-2 circumstance penalty to ac'],
+  'condition-prone': ['off-guard', '-2 circumstance penalty', 'crawl', 'stand'],
+};
+
+// Audits normalized rules for leftover Foundry markup, broken links, or missing golden clauses
+function auditRulesDataset(rulesList) {
+  const warnings = [];
+  const leftoverSyntaxRe = /@(?:UUID|Check|Damage|Template)|<[^>]+>|\{[^}]+\}/;
+
+  for (const rule of rulesList) {
+    const desc = rule.description || '';
+    if (!desc.trim()) {
+      warnings.push(`${rule.name || rule.id}: empty description.`);
+      continue;
+    }
+
+    if (leftoverSyntaxRe.test(desc) || leftoverSyntaxRe.test(rule.summary || '')) {
+      warnings.push(`${rule.name}: contains unparsed Foundry markup or HTML tags.`);
+    }
+
+    const required = REQUIRED_RULE_CLAUSES[rule.id];
+    if (required) {
+      const lowerDesc = desc.toLowerCase();
+      const missing = required.filter((clause) => !lowerDesc.includes(clause));
+      if (missing.length > 0) {
+        warnings.push(`${rule.name}: missing expected clause(s): ${missing.join(', ')}.`);
+      }
+    }
+  }
+
+  return warnings;
+}
+
+// ============================================================================
+// 3. TOOLTIP STACK & RICH TEXT COMPONENTS (EDITORIAL PAPER STYLE)
+// ============================================================================
+
+const TooltipStackPortal = ({
+  tooltipStack,
+  rulesMap,
+  onHoverRule,
+  onLeaveRule,
+  onCancelClose,
+  onPinRule,
+}) => {
+  const [expandedRuleIds, setExpandedRuleIds] = useState(() => new Set());
+
+  useEffect(() => {
+    if (!tooltipStack || tooltipStack.length === 0) {
+      setExpandedRuleIds(new Set());
+    }
+  }, [tooltipStack]);
+
+  if (!tooltipStack || tooltipStack.length === 0) return null;
+
+  const toggleExpand = (ruleId) => {
+    setExpandedRuleIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(ruleId)) next.delete(ruleId);
+      else next.add(ruleId);
+      return next;
+    });
+  };
+
+  const POPUP_WIDTH = 345;
+  const VIEWPORT_PAD = 12;
+
+  return (
+    <>
+      {tooltipStack.map((item, depth) => {
+        const { rule, rect } = item;
+        if (!rule || !rect) return null;
+
+        const isSpell = rule.category === 'spell';
+        const isFeat = rule.category === 'feat';
+        const isEquipment = rule.category === 'equipment';
+
+        // Conditions and traits always display verbatim text so critical clauses are never truncated
+        const verbatimByDefault =
+          rule.category === 'condition' ||
+          rule.category === 'trait' ||
+          !rule.summary ||
+          rule.summary.trim() === rule.description.trim();
+        const isExpanded = verbatimByDefault || expandedRuleIds.has(rule.id);
+        const displayText = isExpanded ? rule.description : rule.summary;
+
+        let left;
+        let top;
+
+        if (depth === 0) {
+          left = Math.min(
+            Math.max(VIEWPORT_PAD, rect.left),
+            window.innerWidth - POPUP_WIDTH - VIEWPORT_PAD
+          );
+          const fitsBelow = rect.bottom + 250 < window.innerHeight;
+          top = fitsBelow ? rect.bottom + 6 : Math.max(VIEWPORT_PAD, rect.top - 230);
+        } else {
+          const fitsRight = rect.right + POPUP_WIDTH + VIEWPORT_PAD < window.innerWidth;
+          left = fitsRight
+            ? rect.right + 10
+            : Math.max(VIEWPORT_PAD, rect.left - POPUP_WIDTH - 10);
+          top = Math.min(
+            Math.max(VIEWPORT_PAD, rect.top - 16),
+            window.innerHeight - 250
+          );
+        }
+
+        const badgeLabel = isSpell
+          ? rule.rank === 0
+            ? 'Cantrip'
+            : `Spell ${rule.rank}`
+          : isFeat
+          ? `Feat ${rule.level}`
+          : isEquipment
+          ? `Item ${rule.level}`
+          : rule.category;
+
+        return (
+          <div
+            key={`${rule.id}-${depth}`}
+            style={{ left, top, width: POPUP_WIDTH, zIndex: 50 + depth }}
+            onMouseEnter={onCancelClose}
+            onMouseLeave={onLeaveRule}
+            className="fixed pointer-events-auto rounded-sm border border-[#1C1B19]/25 border-t-2 border-t-[#8C2318] bg-[#FFFFFF] p-3.5 shadow-[0_8px_24px_rgba(28,27,25,0.12)] text-left"
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-[#E0DBD1] pb-1.5 mb-2">
+              <span className="font-display text-base font-bold uppercase tracking-[0.03em] text-[#1C1B19] leading-none flex items-center gap-1.5">
+                {rule.name}
+                {isSpell ? (
+                  <CastIndicator cast={rule.cast} className="h-3.5 w-auto text-[#1C1B19]" />
+                ) : isEquipment && rule.activate ? (
+                  <CastIndicator cast={rule.activate.actions} className="h-3.5 w-auto text-[#1C1B19]" />
+                ) : (
+                  <ActionIcon type={rule.actions} className="h-3.5 w-auto text-[#1C1B19]" />
+                )}
+              </span>
+              <span className="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded-[2px] bg-[#F6F4EE] text-[#57534C] border border-[#E0DBD1] shrink-0">
+                {badgeLabel}
+              </span>
+            </div>
+
+            {/* Compact Spell / Feat / Equipment Metadata Strip in Tooltip */}
+            {isSpell && (
+              <div className="mb-2 pb-1.5 border-b border-[#ECE8DF] text-[11px] text-[#57534C] flex flex-wrap gap-x-2.5 gap-y-0.5">
+                {rule.traditions?.length > 0 && (
+                  <span className="capitalize">
+                    <strong className="text-[#1C1B19]">Traditions</strong> {rule.traditions.join(', ')}
+                  </span>
+                )}
+                {rule.range && (
+                  <span>
+                    <strong className="text-[#1C1B19]">Range</strong> {rule.range}
+                  </span>
+                )}
+                {rule.area && (
+                  <span>
+                    <strong className="text-[#1C1B19]">Area</strong> {rule.area}
+                  </span>
+                )}
+                {rule.defense && (
+                  <span>
+                    <strong className="text-[#1C1B19]">Defense</strong> {rule.defense}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {isFeat && (rule.prerequisites || rule.trigger) && (
+              <div className="mb-2 pb-1.5 border-b border-[#ECE8DF] text-[11px] text-[#57534C] space-y-0.5">
+                {rule.prerequisites && (
+                  <div>
+                    <strong className="text-[#1C1B19]">Prerequisites</strong> {rule.prerequisites}
+                  </div>
+                )}
+                {rule.trigger && (
+                  <div>
+                    <strong className="text-[#1C1B19]">Trigger</strong> {rule.trigger}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {isEquipment && (
+              <div className="mb-2 pb-1.5 border-b border-[#ECE8DF] text-[11px] text-[#57534C] flex flex-wrap gap-x-2.5 gap-y-0.5 tabular">
+                {rule.price && (
+                  <span>
+                    <strong className="text-[#1C1B19]">Price</strong> {rule.price}
+                  </span>
+                )}
+                {rule.bulk !== undefined && (
+                  <span>
+                    <strong className="text-[#1C1B19]">Bulk</strong> {rule.bulk}
+                  </span>
+                )}
+                {rule.usage && (
+                  <span>
+                    <strong className="text-[#1C1B19]">Usage</strong> {rule.usage}
+                  </span>
+                )}
+              </div>
+            )}
+
+            <div className="max-h-60 overflow-y-auto pr-1 text-xs text-[#2E2C28] leading-relaxed whitespace-pre-line">
+              <RichText
+                text={displayText}
+                rulesMap={rulesMap}
+                onHoverRule={onHoverRule}
+                onLeaveRule={onLeaveRule}
+                onPinRule={onPinRule}
+                depth={depth + 1}
+              />
+            </div>
+            <div className="flex items-center justify-between gap-2 mt-2.5 pt-2 border-t border-[#ECE8DF]">
+              {!verbatimByDefault ? (
+                <button
+                  type="button"
+                  onClick={() => toggleExpand(rule.id)}
+                  className="text-[11px] font-medium text-[#57534C] hover:text-[#1C1B19] underline underline-offset-2 cursor-pointer"
+                >
+                  {isExpanded ? 'Show summary' : 'Show full text'}
+                </button>
+              ) : (
+                <span className="text-[10px] text-[#78736A]">
+                  Verbatim &middot; {rule.source}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => onPinRule(rule)}
+                className="text-[11px] font-semibold text-[#8C2318] hover:text-[#701B12] underline underline-offset-2 cursor-pointer"
+              >
+                Pin Card
+              </button>
+            </div>
+          </div>
+        );
+      })}
+    </>
+  );
+};
+
+const RichText = ({ text, rulesMap, onHoverRule, onLeaveRule, onPinRule, depth = 0 }) => {
+  if (!text) return null;
+  const parts = text.split(/(\[\[[^\]]+\]\])/g);
+
+  return (
+    <span>
+      {parts.map((part, idx) => {
+        if (part.startsWith('[[') && part.endsWith(']]')) {
+          const raw = part.slice(2, -2);
+          const displayLabel = raw.includes('|') ? raw.split('|')[1] : raw;
+          const matchedRule = lookupRuleTerm(raw, rulesMap);
+          if (matchedRule) {
+            return (
+              <button
+                key={idx}
+                type="button"
+                onMouseEnter={(e) => onHoverRule(matchedRule, e, depth)}
+                onMouseLeave={onLeaveRule}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onPinRule(matchedRule);
+                }}
+                className="inline font-medium text-[#8C2318] underline decoration-dotted decoration-[#8C2318]/60 underline-offset-2 hover:bg-[#FBF2F0] rounded-xs px-0.5 -mx-0.5 cursor-pointer transition-colors"
+              >
+                {displayLabel}
+              </button>
+            );
+          }
+          return (
+            <span key={idx} className="font-medium text-[#1C1B19]">
+              {displayLabel}
+            </span>
+          );
+        }
+        return <React.Fragment key={idx}>{part}</React.Fragment>;
+      })}
+    </span>
+  );
+};
+
+const TraitBadge = ({ trait, variant = 'default', rulesMap, onHoverRule, onLeaveRule, onPinRule }) => {
+  const matched = rulesMap ? lookupRuleTerm(trait, rulesMap) : null;
+  const styles = {
+    default: 'bg-[#5D1712] text-[#FAF9F6] border-[#C8AE7D]',
+    size: 'bg-[#2B5B4C] text-[#FAF9F6] border-[#C8AE7D]',
+    rarity: 'bg-[#273E63] text-[#FAF9F6] border-[#C8AE7D]',
+  };
+
+  return (
+    <span
+      onMouseEnter={matched ? (e) => onHoverRule(matched, e, 0) : undefined}
+      onMouseLeave={matched ? onLeaveRule : undefined}
+      onClick={matched ? () => onPinRule(matched) : undefined}
+      className={`font-display inline-flex items-center px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-[0.06em] border rounded-[1px] leading-none ${styles[variant]} ${
+        matched ? 'cursor-pointer hover:brightness-110 transition' : ''
+      }`}
+    >
+      {trait}
+    </span>
+  );
+};
+
+// ============================================================================
+// 4. STATBLOCK, SPELL, FEAT, EQUIPMENT, HAZARD, TABLE & RULE CARDS
+// ============================================================================
+
+const CreatureCard = ({
+  creature,
+  isHighlighted,
+  onUnpin,
+  onAddToInitiative,
+  rulesMap,
+  onHoverRule,
+  onLeaveRule,
+  onPinRule,
+}) => {
+  const sizeLabels = {
+    tiny: 'Tiny',
+    sm: 'Small',
+    med: 'Medium',
+    lg: 'Large',
+    huge: 'Huge',
+    grg: 'Gargantuan',
+  };
+
+  return (
+    <article
+      className={`flex flex-col rounded-sm border bg-[#FFFFFF] transition-colors ${
+        isHighlighted
+          ? 'border-[#8C2318] ring-1 ring-[#8C2318]/25'
+          : 'border-[#D6D0C4]'
+      }`}
+    >
+      {/* Editorial Double-Rule Header */}
+      <div className="px-4 pt-3.5 pb-2.5 bg-[#FAF9F6] border-b border-[#E0DBD1]">
+        <div className="flex items-baseline justify-between gap-2 pb-1.5 border-b-2 border-[#1C1B19]">
+          <div className="min-w-0">
+            <h3 className="font-display text-[22px] font-bold uppercase tracking-[0.025em] text-[#1C1B19] leading-none truncate">
+              {creature.name}
+            </h3>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="font-display text-sm font-bold uppercase tracking-[0.04em] text-[#1C1B19] tabular">
+              Creature {creature.level}
+            </span>
+            <div className="flex items-center gap-0.5 pl-1 border-l border-[#D6D0C4]">
+              <button
+                type="button"
+                onClick={() => onAddToInitiative(creature)}
+                title="Roll Initiative & Add to Combat"
+                className="p-1 rounded-sm text-[#57534C] hover:text-[#8C2318] hover:bg-[#FBF2F0] transition-colors cursor-pointer"
+              >
+                <Swords className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={onUnpin}
+                title="Unpin Card"
+                className="p-1 rounded-sm text-[#78736A] hover:text-[#1C1B19] hover:bg-[#ECE8DF] transition-colors cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Trait Ribbon & Source */}
+        <div className="flex items-center justify-between gap-2 mt-2">
+          <div className="flex flex-wrap gap-1">
+            {creature.rarity !== 'common' && (
+              <TraitBadge trait={creature.rarity} variant="rarity" />
+            )}
+            <TraitBadge trait={sizeLabels[creature.size] || creature.size} variant="size" />
+            {creature.traits.map((t) => (
+              <TraitBadge
+                key={t}
+                trait={t}
+                rulesMap={rulesMap}
+                onHoverRule={onHoverRule}
+                onLeaveRule={onLeaveRule}
+                onPinRule={onPinRule}
+              />
+            ))}
+          </div>
+          <span className="text-[10px] text-[#78736A] italic shrink-0">{creature.source}</span>
+        </div>
+      </div>
+
+      {/* Tight Horizontal Defense Strip (Tabular Numerals) */}
+      <div className="grid grid-cols-5 divide-x divide-[#E0DBD1] border-b border-[#D6D0C4] bg-[#F6F4EE]/70 text-center tabular">
+        <div className="py-1.5 px-1">
+          <div className="text-[10px] font-bold uppercase tracking-[0.07em] text-[#78736A]">AC</div>
+          <div className="text-base font-bold text-[#1C1B19] leading-tight">
+            {creature.defenses.ac}
+          </div>
+        </div>
+        <div className="py-1.5 px-1">
+          <div className="text-[10px] font-bold uppercase tracking-[0.07em] text-[#78736A]">Fort</div>
+          <div className="text-sm font-semibold text-[#1C1B19] leading-tight mt-0.5">
+            {fmtMod(creature.defenses.fort)}
+          </div>
+        </div>
+        <div className="py-1.5 px-1">
+          <div className="text-[10px] font-bold uppercase tracking-[0.07em] text-[#78736A]">Ref</div>
+          <div className="text-sm font-semibold text-[#1C1B19] leading-tight mt-0.5">
+            {fmtMod(creature.defenses.ref)}
+          </div>
+        </div>
+        <div className="py-1.5 px-1">
+          <div className="text-[10px] font-bold uppercase tracking-[0.07em] text-[#78736A]">Will</div>
+          <div className="text-sm font-semibold text-[#1C1B19] leading-tight mt-0.5">
+            {fmtMod(creature.defenses.will)}
+          </div>
+        </div>
+        <div className="py-1.5 px-1 bg-[#FBF2F0]/70">
+          <div className="text-[10px] font-bold uppercase tracking-[0.07em] text-[#8C2318]">HP</div>
+          <div className="text-base font-bold text-[#8C2318] leading-tight">
+            {creature.defenses.hp}
+          </div>
+        </div>
+      </div>
+
+      {/* Body Content */}
+      <div className="p-4 text-[13.5px] leading-snug space-y-2.5 text-[#2E2C28] tabular">
+        {/* Perception, Languages, Skills, Attributes */}
+        <div className="space-y-1">
+          <div>
+            <span className="font-bold text-[#1C1B19]">Perception</span>{' '}
+            <span className="font-semibold">{fmtMod(creature.perception.mod)}</span>
+            {creature.perception.senses.length > 0 && (
+              <span className="text-[#57534C]">; {creature.perception.senses.join(', ')}</span>
+            )}
+          </div>
+
+          {creature.languages.length > 0 && (
+            <div>
+              <span className="font-bold text-[#1C1B19]">Languages</span>{' '}
+              <span className="text-[#57534C]">{creature.languages.join(', ')}</span>
+            </div>
+          )}
+
+          {Object.keys(creature.skills).length > 0 && (
+            <div>
+              <span className="font-bold text-[#1C1B19]">Skills</span>{' '}
+              {Object.entries(creature.skills).map(([k, v], i) => (
+                <React.Fragment key={k}>
+                  {i > 0 && ', '}
+                  <span className="capitalize">{k}</span>{' '}
+                  <span className="font-semibold">{fmtMod(v)}</span>
+                </React.Fragment>
+              ))}
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-x-3 gap-y-0.5 pt-1 text-[13px] text-[#57534C]">
+            {Object.entries(creature.attributes).map(([attr, val]) => (
+              <span key={attr}>
+                <strong className="capitalize text-[#1C1B19] font-bold">
+                  {attr}
+                </strong>{' '}
+                {fmtMod(val)}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {/* Immunities / Resistances / Weaknesses */}
+        {(creature.defenses.immunities.length > 0 ||
+          creature.defenses.resistances.length > 0 ||
+          creature.defenses.weaknesses.length > 0 ||
+          creature.defenses.hpDetails) && (
+          <div className="pt-2 border-t border-[#E8E3D9] text-xs space-y-0.5">
+            {creature.defenses.hpDetails && (
+              <div>
+                <span className="font-bold text-[#1C1B19]">Special HP</span>{' '}
+                <span className="text-[#57534C]">{creature.defenses.hpDetails}</span>
+              </div>
+            )}
+            {creature.defenses.immunities.length > 0 && (
+              <div>
+                <span className="font-bold text-[#1C1B19]">Immunities</span>{' '}
+                <span className="text-[#57534C]">{creature.defenses.immunities.join(', ')}</span>
+              </div>
+            )}
+            {creature.defenses.resistances.length > 0 && (
+              <div>
+                <span className="font-bold text-[#1C1B19]">Resistances</span>{' '}
+                <span className="text-[#57534C]">
+                  {creature.defenses.resistances.map((r) => `${r.type} ${r.value}`).join(', ')}
+                </span>
+              </div>
+            )}
+            {creature.defenses.weaknesses.length > 0 && (
+              <div>
+                <span className="font-bold text-[#8C2318]">Weaknesses</span>{' '}
+                <span className="text-[#8C2318]">
+                  {creature.defenses.weaknesses.map((w) => `${w.type} ${w.value}`).join(', ')}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Speed & Strikes */}
+        <div className="pt-2 border-t border-[#E8E3D9] space-y-1.5">
+          <div>
+            <span className="font-bold text-[#1C1B19]">Speed</span>{' '}
+            <span>{creature.speeds.land} feet</span>
+            {creature.speeds.other.length > 0 &&
+              `, ${creature.speeds.other.map((s) => `${s.type} ${s.value} feet`).join(', ')}`}
+          </div>
+
+          {creature.strikes.map((strike, idx) => (
+            <div key={idx} className="leading-snug">
+              <span className="font-bold capitalize text-[#1C1B19]">{strike.type}</span>{' '}
+              <ActionIcon type={1} className="h-3.5 w-auto text-[#1C1B19] -mt-0.5 mx-0.5" />
+              <span className="font-semibold text-[#1C1B19]">{strike.name}</span>{' '}
+              <span className="font-bold text-[#8C2318]">
+                {fmtMod(strike.bonus)}
+              </span>
+              {strike.traits.length > 0 && (
+                <span className="text-[#57534C]">
+                  {' '}
+                  (
+                  {strike.traits.map((t, ti) => {
+                    const matched = lookupRuleTerm(t, rulesMap);
+                    return (
+                      <React.Fragment key={t}>
+                        {ti > 0 && ', '}
+                        {matched ? (
+                          <button
+                            type="button"
+                            onMouseEnter={(e) => onHoverRule(matched, e, 0)}
+                            onMouseLeave={onLeaveRule}
+                            onClick={() => onPinRule(matched)}
+                            className="underline decoration-dotted decoration-[#8C2318]/60 text-[#8C2318] hover:bg-[#FBF2F0] rounded-xs cursor-pointer"
+                          >
+                            {t}
+                          </button>
+                        ) : (
+                          <span>{t}</span>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
+                  )
+                </span>
+              )}
+              , <span className="font-bold text-[#1C1B19]">Damage</span>{' '}
+              <span className="text-[#2E2C28]">{strike.damage}</span>
+            </div>
+          ))}
+        </div>
+
+        {/* Spellcasting Block */}
+        {creature.spellcasting && creature.spellcasting.length > 0 && (
+          <div className="pt-2 border-t border-[#E8E3D9] space-y-2">
+            {creature.spellcasting.map((sc, scIdx) => (
+              <div key={scIdx} className="space-y-1">
+                <div>
+                  <span className="font-bold text-[#1C1B19]">{sc.name}</span>{' '}
+                  <span className="font-bold text-[#273E63]">DC {sc.dc}</span>
+                  {sc.attack !== undefined && (
+                    <span className="text-[#57534C]">, attack <strong className="text-[#273E63]">{fmtMod(sc.attack)}</strong></span>
+                  )}
+                </div>
+                <div className="pl-2.5 border-l-2 border-[#D6D0C4] space-y-0.5 text-[13px]">
+                  {sc.spells.map((row, rIdx) => (
+                    <div key={rIdx}>
+                      <span className="font-semibold text-[#1C1B19]">{row.label}</span>{' '}
+                      {row.list.map((spName, spIdx) => (
+                        <React.Fragment key={spName}>
+                          {spIdx > 0 && ', '}
+                          <RichText
+                            text={`[[${spName}]]`}
+                            rulesMap={rulesMap}
+                            onHoverRule={onHoverRule}
+                            onLeaveRule={onLeaveRule}
+                            onPinRule={onPinRule}
+                            depth={0}
+                          />
+                        </React.Fragment>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Abilities */}
+        {creature.abilities.length > 0 && (
+          <div className="pt-2 border-t border-[#E8E3D9] space-y-2">
+            {creature.abilities.map((ab, idx) => (
+              <div key={idx} className="leading-relaxed">
+                <span className="font-bold text-[#1C1B19]">{ab.name}</span>{' '}
+                <ActionIcon
+                  type={ab.actions || ab.actionType}
+                  className="h-3.5 w-auto text-[#1C1B19] -mt-0.5 mr-1"
+                />
+                {ab.traits.length > 0 && (
+                  <span className="text-xs text-[#78736A] mr-1">({ab.traits.join(', ')})</span>
+                )}
+                <RichText
+                  text={ab.description}
+                  rulesMap={rulesMap}
+                  onHoverRule={onHoverRule}
+                  onLeaveRule={onLeaveRule}
+                  onPinRule={onPinRule}
+                  depth={0}
+                />
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </article>
+  );
+};
+
+const SpellCard = ({ spell, onUnpin, rulesMap, onHoverRule, onLeaveRule, onPinRule }) => {
+  const rankLabel =
+    spell.rank === 0 ? 'Cantrip 1' : spell.isFocus ? `Focus ${spell.rank}` : `Spell ${spell.rank}`;
+
+  return (
+    <article className="flex flex-col rounded-sm border border-[#D6D0C4] bg-[#FFFFFF]">
+      {/* Editorial Double-Rule Header */}
+      <div className="px-4 pt-3.5 pb-2.5 bg-[#FAF9F6] border-b border-[#E0DBD1]">
+        <div className="flex items-baseline justify-between gap-2 pb-1.5 border-b-2 border-[#1C1B19]">
+          <div className="flex items-center gap-2 min-w-0">
+            <h3 className="font-display text-[22px] font-bold uppercase tracking-[0.025em] text-[#1C1B19] leading-none truncate">
+              {spell.name}
+            </h3>
+            <CastIndicator cast={spell.cast} className="h-4 w-auto text-[#1C1B19]" />
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="font-display text-sm font-bold uppercase tracking-[0.04em] text-[#273E63] tabular">
+              {rankLabel}
+            </span>
+            <button
+              type="button"
+              onClick={onUnpin}
+              title="Unpin Spell"
+              className="p-1 rounded-sm text-[#78736A] hover:text-[#1C1B19] hover:bg-[#ECE8DF] transition-colors cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Trait Ribbon & Source */}
+        <div className="flex items-center justify-between gap-2 mt-2">
+          <div className="flex flex-wrap gap-1">
+            {(spell.traits || []).map((t) => (
+              <TraitBadge
+                key={t}
+                trait={t}
+                rulesMap={rulesMap}
+                onHoverRule={onHoverRule}
+                onLeaveRule={onLeaveRule}
+                onPinRule={onPinRule}
+              />
+            ))}
+          </div>
+          <span className="text-[10px] text-[#78736A] italic shrink-0">{spell.source}</span>
+        </div>
+      </div>
+
+      {/* Spell Metadata Ribbon */}
+      <div className="px-4 py-2.5 bg-[#F6F4EE]/70 border-b border-[#E0DBD1] text-[13px] grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 tabular">
+        {spell.traditions && spell.traditions.length > 0 && (
+          <div className="capitalize">
+            <span className="font-bold text-[#1C1B19]">Traditions</span>{' '}
+            <span className="text-[#57534C]">{spell.traditions.join(', ')}</span>
+          </div>
+        )}
+        {spell.range && (
+          <div>
+            <span className="font-bold text-[#1C1B19]">Range</span>{' '}
+            <span className="text-[#2E2C28]">{spell.range}</span>
+          </div>
+        )}
+        {spell.area && (
+          <div>
+            <span className="font-bold text-[#1C1B19]">Area</span>{' '}
+            <span className="text-[#2E2C28]">{spell.area}</span>
+          </div>
+        )}
+        {spell.targets && (
+          <div>
+            <span className="font-bold text-[#1C1B19]">Targets</span>{' '}
+            <span className="text-[#2E2C28]">{spell.targets}</span>
+          </div>
+        )}
+        {spell.defense && (
+          <div>
+            <span className="font-bold text-[#1C1B19]">Defense</span>{' '}
+            <span className="font-semibold text-[#8C2318]">{spell.defense}</span>
+          </div>
+        )}
+        {spell.duration && (
+          <div>
+            <span className="font-bold text-[#1C1B19]">Duration</span>{' '}
+            <span className="text-[#2E2C28]">{spell.duration}</span>
+          </div>
+        )}
+      </div>
+
+      {/* Description & Heightened Block */}
+      <div className="p-4 text-[13.5px] text-[#2E2C28] leading-relaxed space-y-3 tabular">
+        <div className="whitespace-pre-line">
+          <RichText
+            text={spell.description}
+            rulesMap={rulesMap}
+            onHoverRule={onHoverRule}
+            onLeaveRule={onLeaveRule}
+            onPinRule={onPinRule}
+            depth={0}
+          />
+        </div>
+
+        {spell.heightened && spell.heightened.length > 0 && (
+          <div className="pt-2.5 border-t border-[#E0DBD1] bg-[#FAF9F6] -mx-4 -mb-4 px-4 py-3 space-y-1.5 text-[13px]">
+            {spell.heightened.map((h, idx) => (
+              <div key={idx}>
+                <span className="font-bold text-[#273E63]">Heightened ({h.interval})</span>{' '}
+                <RichText
+                  text={h.text}
+                  rulesMap={rulesMap}
+                  onHoverRule={onHoverRule}
+                  onLeaveRule={onLeaveRule}
+                  onPinRule={onPinRule}
+                  depth={0}
+                />
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </article>
+  );
+};
+
+const FeatCard = ({ feat, onUnpin, rulesMap, onHoverRule, onLeaveRule, onPinRule }) => {
+  const hasMeta = feat.prerequisites || feat.frequency || feat.trigger || feat.requirements;
+
+  return (
+    <article className="flex flex-col rounded-sm border border-[#D6D0C4] bg-[#FFFFFF]">
+      {/* Editorial Double-Rule Header */}
+      <div className="px-4 pt-3.5 pb-2.5 bg-[#FAF9F6] border-b border-[#E0DBD1]">
+        <div className="flex items-baseline justify-between gap-2 pb-1.5 border-b-2 border-[#1C1B19]">
+          <div className="flex items-center gap-2 min-w-0">
+            <h3 className="font-display text-[22px] font-bold uppercase tracking-[0.025em] text-[#1C1B19] leading-none truncate">
+              {feat.name}
+            </h3>
+            <ActionIcon type={feat.actions} className="h-4 w-auto text-[#1C1B19]" />
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="font-display text-sm font-bold uppercase tracking-[0.04em] text-[#2B5B4C] tabular">
+              Feat {feat.level}
+            </span>
+            <button
+              type="button"
+              onClick={onUnpin}
+              title="Unpin Feat"
+              className="p-1 rounded-sm text-[#78736A] hover:text-[#1C1B19] hover:bg-[#ECE8DF] transition-colors cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Trait Ribbon & Source */}
+        <div className="flex items-center justify-between gap-2 mt-2">
+          <div className="flex flex-wrap gap-1">
+            {feat.featType && <TraitBadge trait={feat.featType} variant="size" />}
+            {(feat.traits || []).map((t) => (
+              <TraitBadge
+                key={t}
+                trait={t}
+                rulesMap={rulesMap}
+                onHoverRule={onHoverRule}
+                onLeaveRule={onLeaveRule}
+                onPinRule={onPinRule}
+              />
+            ))}
+          </div>
+          <span className="text-[10px] text-[#78736A] italic shrink-0">{feat.source}</span>
+        </div>
+      </div>
+
+      {/* Metadata Ribbon */}
+      {hasMeta && (
+        <div className="px-4 py-2.5 bg-[#F6F4EE]/70 border-b border-[#E0DBD1] text-[13px] space-y-1 tabular">
+          {feat.prerequisites && (
+            <div>
+              <span className="font-bold text-[#1C1B19]">Prerequisites</span>{' '}
+              <span className="text-[#2E2C28]">{feat.prerequisites}</span>
+            </div>
+          )}
+          {feat.frequency && (
+            <div>
+              <span className="font-bold text-[#1C1B19]">Frequency</span>{' '}
+              <span className="text-[#2E2C28]">{feat.frequency}</span>
+            </div>
+          )}
+          {feat.requirements && (
+            <div>
+              <span className="font-bold text-[#1C1B19]">Requirements</span>{' '}
+              <span className="text-[#2E2C28]">{feat.requirements}</span>
+            </div>
+          )}
+          {feat.trigger && (
+            <div>
+              <span className="font-bold text-[#8C2318]">Trigger</span>{' '}
+              <span className="text-[#2E2C28]">{feat.trigger}</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Body */}
+      <div className="p-4 text-[13.5px] text-[#2E2C28] leading-relaxed whitespace-pre-line tabular">
+        <RichText
+          text={feat.description}
+          rulesMap={rulesMap}
+          onHoverRule={onHoverRule}
+          onLeaveRule={onLeaveRule}
+          onPinRule={onPinRule}
+          depth={0}
+        />
+      </div>
+    </article>
+  );
+};
+
+const EquipmentCard = ({ item, onUnpin, rulesMap, onHoverRule, onLeaveRule, onPinRule }) => {
+  const hasStats = Boolean(item.stats && Object.keys(item.stats).length > 0);
+  const typeLabel = item.itemType ? item.itemType : 'item';
+
+  return (
+    <article className="flex flex-col rounded-sm border border-[#D6D0C4] bg-[#FFFFFF]">
+      {/* Editorial Double-Rule Header */}
+      <div className="px-4 pt-3.5 pb-2.5 bg-[#FAF9F6] border-b border-[#E0DBD1]">
+        <div className="flex items-baseline justify-between gap-2 pb-1.5 border-b-2 border-[#1C1B19]">
+          <div className="flex items-center gap-2 min-w-0">
+            <h3 className="font-display text-[22px] font-bold uppercase tracking-[0.025em] text-[#1C1B19] leading-none truncate">
+              {item.name}
+            </h3>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="font-display text-sm font-bold uppercase tracking-[0.04em] text-[#6B4A10] tabular">
+              Item {item.level}
+            </span>
+            <button
+              type="button"
+              onClick={onUnpin}
+              title="Unpin Item"
+              className="p-1 rounded-sm text-[#78736A] hover:text-[#1C1B19] hover:bg-[#ECE8DF] transition-colors cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Trait Ribbon & Source */}
+        <div className="flex items-center justify-between gap-2 mt-2">
+          <div className="flex flex-wrap gap-1">
+            {item.rarity && item.rarity !== 'common' && (
+              <TraitBadge trait={item.rarity} variant="rarity" />
+            )}
+            <TraitBadge trait={typeLabel} variant="size" />
+            {(item.traits || [])
+              .filter((t) => t !== item.rarity)
+              .map((t) => (
+                <TraitBadge
+                  key={t}
+                  trait={t}
+                  rulesMap={rulesMap}
+                  onHoverRule={onHoverRule}
+                  onLeaveRule={onLeaveRule}
+                  onPinRule={onPinRule}
+                />
+              ))}
+          </div>
+          <span className="text-[10px] text-[#78736A] italic shrink-0">{item.source}</span>
+        </div>
+      </div>
+
+      {/* Price / Bulk / Usage / Activate Ribbon */}
+      <div className="px-4 py-2.5 bg-[#F6F4EE]/70 border-b border-[#E0DBD1] text-[13px] grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 tabular">
+        {item.price && (
+          <div>
+            <span className="font-bold text-[#1C1B19]">Price</span>{' '}
+            <span className="text-[#2E2C28]">{item.price}</span>
+          </div>
+        )}
+        {item.bulk !== undefined && (
+          <div>
+            <span className="font-bold text-[#1C1B19]">Bulk</span>{' '}
+            <span className="text-[#2E2C28]">{item.bulk}</span>
+          </div>
+        )}
+        {item.usage && (
+          <div>
+            <span className="font-bold text-[#1C1B19]">Usage</span>{' '}
+            <span className="text-[#57534C]">{item.usage}</span>
+          </div>
+        )}
+        {item.activate && (
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="font-bold text-[#1C1B19]">Activate</span>
+            <CastIndicator cast={item.activate.actions} className="h-3.5 w-auto text-[#1C1B19]" />
+            {item.activate.traits && item.activate.traits.length > 0 && (
+              <span className="text-xs text-[#78736A]">
+                ({item.activate.traits.join(', ')})
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Optional Shield / Weapon Stats Strip */}
+      {hasStats && (
+        <div className="px-4 py-2 bg-[#FAF4E6]/60 border-b border-[#E0DBD1] text-xs flex flex-wrap gap-x-4 gap-y-1 tabular">
+          {item.stats.damage && (
+            <span>
+              <strong className="text-[#1C1B19]">Damage</strong> {item.stats.damage}
+            </span>
+          )}
+          {item.stats.category && (
+            <span>
+              <strong className="text-[#1C1B19]">Category</strong> {item.stats.category}
+            </span>
+          )}
+          {item.stats.acBonus !== undefined && (
+            <span>
+              <strong className="text-[#1C1B19]">AC Bonus</strong> +{item.stats.acBonus}
+            </span>
+          )}
+          {item.stats.hardness !== undefined && (
+            <span>
+              <strong className="text-[#6B4A10]">Hardness</strong> {item.stats.hardness}
+            </span>
+          )}
+          {item.stats.hp !== undefined && (
+            <span>
+              <strong className="text-[#8C2318]">HP (BT)</strong> {item.stats.hp}
+              {item.stats.bt !== undefined ? ` (${item.stats.bt})` : ''}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Body */}
+      <div className="p-4 text-[13.5px] text-[#2E2C28] leading-relaxed whitespace-pre-line tabular">
+        <RichText
+          text={item.description}
+          rulesMap={rulesMap}
+          onHoverRule={onHoverRule}
+          onLeaveRule={onLeaveRule}
+          onPinRule={onPinRule}
+          depth={0}
+        />
+      </div>
+    </article>
+  );
+};
+
+const RuleCard = ({ rule, onUnpin, rulesMap, onHoverRule, onLeaveRule, onPinRule }) => (
+  <article className="flex flex-col rounded-sm border border-[#D6D0C4] bg-[#FFFFFF]">
+    <div className="px-4 pt-3.5 pb-2.5 bg-[#FAF9F6] border-b border-[#E0DBD1]">
+      <div className="flex items-baseline justify-between gap-2 pb-1.5 border-b-2 border-[#1C1B19]">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <h3 className="font-display text-[22px] font-bold uppercase tracking-[0.025em] text-[#1C1B19] leading-none truncate">
+            {rule.name}
+          </h3>
+          <ActionIcon type={rule.actions} className="h-4 w-auto text-[#1C1B19]" />
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="font-display text-xs font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-[2px] bg-[#ECE8DF] text-[#57534C]">
+            {rule.category}
+          </span>
+          <button
+            type="button"
+            onClick={onUnpin}
+            title="Unpin Card"
+            className="p-1 rounded-sm text-[#78736A] hover:text-[#1C1B19] hover:bg-[#ECE8DF] transition-colors cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {rule.traits && rule.traits.length > 0 && (
+        <div className="flex flex-wrap gap-1 mt-2">
+          {rule.traits.map((t) => (
+            <TraitBadge
+              key={t}
+              trait={t}
+              rulesMap={rulesMap}
+              onHoverRule={onHoverRule}
+              onLeaveRule={onLeaveRule}
+              onPinRule={onPinRule}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+
+    <div className="p-4 text-[13.5px] text-[#2E2C28] leading-relaxed whitespace-pre-line tabular">
+      <RichText
+        text={rule.description}
+        rulesMap={rulesMap}
+        onHoverRule={onHoverRule}
+        onLeaveRule={onLeaveRule}
+        onPinRule={onPinRule}
+        depth={0}
+      />
+      <div className="mt-3 pt-2 border-t border-[#ECE8DF] text-[10px] text-[#78736A] italic">
+        Source: {rule.source}
+      </div>
+    </div>
+  </article>
+);
+
+const TableCard = ({ table, onUnpin, rulesMap, onHoverRule, onLeaveRule, onPinRule }) => {
+  const [highlightedRows, setHighlightedRows] = useState({});
+
+  const toggleRow = (key) => {
+    setHighlightedRows((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  return (
+    <article className="flex flex-col rounded-sm border border-[#D6D0C4] bg-[#FFFFFF]">
+      <div className="px-4 pt-3.5 pb-2.5 bg-[#FAF9F6] border-b border-[#E0DBD1]">
+        <div className="flex items-baseline justify-between gap-2 pb-1.5 border-b-2 border-[#1C1B19]">
+          <div className="flex items-center gap-2 min-w-0">
+            <h3 className="font-display text-[22px] font-bold uppercase tracking-[0.025em] text-[#1C1B19] leading-none truncate">
+              {table.name}
+            </h3>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="font-display text-xs font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-[2px] bg-[#ECE8DF] text-[#57534C]">
+              GM Table
+            </span>
+            <button
+              type="button"
+              onClick={onUnpin}
+              title="Unpin Table"
+              className="p-1 rounded-sm text-[#78736A] hover:text-[#1C1B19] hover:bg-[#ECE8DF] transition-colors cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+        <div className="flex items-center justify-between gap-2 mt-1.5">
+          <span className="text-[11px] text-[#78736A]">Click any row to highlight during play</span>
+          <span className="text-[10px] text-[#78736A] italic shrink-0">{table.source}</span>
+        </div>
+      </div>
+
+      <div className="p-4 space-y-4 tabular">
+        {table.sections.map((sec, sIdx) => (
+          <div key={sIdx}>
+            {sec.title && (
+              <h4 className="font-display text-xs font-bold uppercase tracking-[0.06em] text-[#8C2318] mb-1.5">
+                {sec.title}
+              </h4>
+            )}
+            <div className="overflow-x-auto border border-[#D6D0C4] rounded-[2px]">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-[#F6F4EE] border-b border-[#D6D0C4] text-[#57534C]">
+                    {sec.headers.map((h, hIdx) => (
+                      <th
+                        key={hIdx}
+                        className="px-2.5 py-1.5 font-bold uppercase tracking-[0.04em] text-[10px] whitespace-nowrap"
+                      >
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#ECE8DF]">
+                  {sec.rows.map((row, rIdx) => {
+                    const rowKey = `${sIdx}-${rIdx}`;
+                    const isPinnedRow = Boolean(highlightedRows[rowKey]);
+                    return (
+                      <tr
+                        key={rIdx}
+                        onClick={() => toggleRow(rowKey)}
+                        className={`cursor-pointer transition-colors ${
+                          isPinnedRow
+                            ? 'bg-[#FAF4E6] text-[#1C1B19]'
+                            : rIdx % 2 === 1
+                            ? 'bg-[#FAF9F6]/70 hover:bg-[#F6F4EE]'
+                            : 'bg-[#FFFFFF] hover:bg-[#F6F4EE]'
+                        }`}
+                      >
+                        {row.map((cell, cIdx) => (
+                          <td
+                            key={cIdx}
+                            className={`px-2.5 py-1.5 align-top leading-snug ${
+                              cIdx === 0 ? 'font-semibold text-[#1C1B19]' : 'text-[#2E2C28]'
+                            }`}
+                          >
+                            <RichText
+                              text={cell}
+                              rulesMap={rulesMap}
+                              onHoverRule={onHoverRule}
+                              onLeaveRule={onLeaveRule}
+                              onPinRule={onPinRule}
+                              depth={0}
+                            />
+                          </td>
+                        ))}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {sec.footnotes && sec.footnotes.length > 0 && (
+              <div className="mt-1.5 space-y-0.5 text-[11px] text-[#57534C] leading-snug">
+                {sec.footnotes.map((fn, fIdx) => (
+                  <p key={fIdx}>
+                    <RichText
+                      text={fn}
+                      rulesMap={rulesMap}
+                      onHoverRule={onHoverRule}
+                      onLeaveRule={onLeaveRule}
+                      onPinRule={onPinRule}
+                      depth={0}
+                    />
+                  </p>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </article>
+  );
+};
+
+const HazardCard = ({
+  hazard,
+  isHighlighted,
+  onUnpin,
+  onAddToInitiative,
+  rulesMap,
+  onHoverRule,
+  onLeaveRule,
+  onPinRule,
+}) => {
+  const isComplex = hazard.complexity === 'complex';
+  const def = hazard.defenses;
+
+  return (
+    <article
+      className={`flex flex-col rounded-sm border bg-[#FFFFFF] transition-colors ${
+        isHighlighted
+          ? 'border-[#B47B09] ring-1 ring-[#B47B09]/30'
+          : 'border-[#D6D0C4]'
+      }`}
+    >
+      {/* Editorial Double-Rule Header */}
+      <div className="px-4 pt-3.5 pb-2.5 bg-[#FAF9F6] border-b border-[#E0DBD1]">
+        <div className="flex items-baseline justify-between gap-2 pb-1.5 border-b-2 border-[#1C1B19]">
+          <div className="min-w-0 flex items-center gap-2">
+            <h3 className="font-display text-[22px] font-bold uppercase tracking-[0.025em] text-[#1C1B19] leading-none truncate">
+              {hazard.name}
+            </h3>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="font-display text-sm font-bold uppercase tracking-[0.04em] text-[#6B4A10] tabular">
+              Hazard {hazard.level}
+            </span>
+            <div className="flex items-center gap-0.5 pl-1 border-l border-[#D6D0C4]">
+              {isComplex && (
+                <button
+                  type="button"
+                  onClick={() => onAddToInitiative(hazard)}
+                  title="Roll Stealth Initiative & Add Complex Hazard to Combat"
+                  className="p-1 rounded-sm text-[#6B4A10] hover:text-[#1C1B19] hover:bg-[#FAF4E6] transition-colors cursor-pointer"
+                >
+                  <Swords className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onUnpin}
+                title="Unpin Hazard"
+                className="p-1 rounded-sm text-[#78736A] hover:text-[#1C1B19] hover:bg-[#ECE8DF] transition-colors cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Trait Ribbon & Source */}
+        <div className="flex items-center justify-between gap-2 mt-2">
+          <div className="flex flex-wrap gap-1">
+            {hazard.rarity !== 'common' && (
+              <TraitBadge trait={hazard.rarity} variant="rarity" />
+            )}
+            <TraitBadge trait={hazard.complexity} variant={isComplex ? 'rarity' : 'size'} />
+            {hazard.traits.map((t) => (
+              <TraitBadge
+                key={t}
+                trait={t}
+                rulesMap={rulesMap}
+                onHoverRule={onHoverRule}
+                onLeaveRule={onLeaveRule}
+                onPinRule={onPinRule}
+              />
+            ))}
+          </div>
+          <span className="text-[10px] text-[#78736A] italic shrink-0">{hazard.source}</span>
+        </div>
+      </div>
+
+      {/* Stealth & Disable Callout Strip */}
+      <div className="px-4 py-2.5 bg-[#FAF4E6]/60 border-b border-[#E0DBD1] text-[13px] space-y-1 tabular">
+        <div>
+          <span className="font-bold text-[#1C1B19]">Stealth</span>{' '}
+          {hazard.stealth.mod !== undefined ? (
+            <span className="font-bold text-[#6B4A10]">{fmtMod(hazard.stealth.mod)}</span>
+          ) : (
+            <span className="font-bold text-[#6B4A10]">DC {hazard.stealth.dc}</span>
+          )}
+          {hazard.stealth.minProficiency && (
+            <span className="text-[#57534C]"> ({hazard.stealth.minProficiency})</span>
+          )}
+          {hazard.stealth.details && (
+            <span className="text-[#57534C]"> {hazard.stealth.details}</span>
+          )}
+        </div>
+        {hazard.disable && hazard.disable.length > 0 && (
+          <div>
+            <span className="font-bold text-[#1C1B19]">Disable</span>{' '}
+            <span className="text-[#2E2C28]">{hazard.disable.join('; ')}</span>
+          </div>
+        )}
+      </div>
+
+      {/* Conditional Defense Strip */}
+      {def && (
+        <div className="grid grid-cols-5 divide-x divide-[#E0DBD1] border-b border-[#D6D0C4] bg-[#F6F4EE]/70 text-center tabular">
+          <div className="py-1.5 px-1">
+            <div className="text-[10px] font-bold uppercase tracking-[0.07em] text-[#78736A]">AC</div>
+            <div className="text-base font-bold text-[#1C1B19] leading-tight">{def.ac ?? '—'}</div>
+          </div>
+          <div className="py-1.5 px-1">
+            <div className="text-[10px] font-bold uppercase tracking-[0.07em] text-[#78736A]">Hardness</div>
+            <div className="text-sm font-semibold text-[#6B4A10] leading-tight mt-0.5">
+              {def.hardness ?? '—'}
+            </div>
+          </div>
+          <div className="py-1.5 px-1 bg-[#FBF2F0]/70">
+            <div className="text-[10px] font-bold uppercase tracking-[0.07em] text-[#8C2318]">HP (BT)</div>
+            <div className="text-sm font-bold text-[#8C2318] leading-tight mt-0.5">
+              {def.hp ?? '—'}
+              {def.bt ? <span className="text-[11px] font-normal"> ({def.bt})</span> : ''}
+            </div>
+          </div>
+          <div className="py-1.5 px-1">
+            <div className="text-[10px] font-bold uppercase tracking-[0.07em] text-[#78736A]">Fort</div>
+            <div className="text-sm font-semibold text-[#1C1B19] leading-tight mt-0.5">
+              {def.fort !== undefined ? fmtMod(def.fort) : '—'}
+            </div>
+          </div>
+          <div className="py-1.5 px-1">
+            <div className="text-[10px] font-bold uppercase tracking-[0.07em] text-[#78736A]">Ref</div>
+            <div className="text-sm font-semibold text-[#1C1B19] leading-tight mt-0.5">
+              {def.ref !== undefined ? fmtMod(def.ref) : '—'}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Body Content */}
+      <div className="p-4 text-[13.5px] leading-snug space-y-2.5 text-[#2E2C28] tabular">
+        <p className="text-[#2E2C28] leading-relaxed">
+          <span className="font-bold text-[#1C1B19]">Description</span> {hazard.description}
+        </p>
+
+        {def?.immunities && def.immunities.length > 0 && (
+          <div className="pt-2 border-t border-[#E8E3D9] text-xs">
+            <span className="font-bold text-[#1C1B19]">Immunities</span>{' '}
+            <span className="text-[#57534C]">{def.immunities.join(', ')}</span>
+          </div>
+        )}
+
+        {/* Strikes */}
+        {hazard.strikes && hazard.strikes.length > 0 && (
+          <div className="pt-2 border-t border-[#E8E3D9] space-y-1.5">
+            {hazard.strikes.map((strike, idx) => (
+              <div key={idx} className="leading-snug">
+                <span className="font-bold capitalize text-[#1C1B19]">{strike.type}</span>{' '}
+                <ActionIcon type={1} className="h-3.5 w-auto text-[#1C1B19] -mt-0.5 mx-0.5" />
+                <span className="font-semibold text-[#1C1B19]">{strike.name}</span>{' '}
+                <span className="font-bold text-[#8C2318]">{fmtMod(strike.bonus)}</span>
+                {strike.traits.length > 0 && (
+                  <span className="text-[#57534C]">
+                    {' '}
+                    (
+                    {strike.traits.map((t, ti) => {
+                      const matched = lookupRuleTerm(t, rulesMap);
+                      return (
+                        <React.Fragment key={t}>
+                          {ti > 0 && ', '}
+                          {matched ? (
+                            <button
+                              type="button"
+                              onMouseEnter={(e) => onHoverRule(matched, e, 0)}
+                              onMouseLeave={onLeaveRule}
+                              onClick={() => onPinRule(matched)}
+                              className="underline decoration-dotted decoration-[#8C2318]/60 text-[#8C2318] hover:bg-[#FBF2F0] rounded-xs cursor-pointer"
+                            >
+                              {t}
+                            </button>
+                          ) : (
+                            <span>{t}</span>
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
+                    )
+                  </span>
+                )}
+                , <span className="font-bold text-[#1C1B19]">Damage</span>{' '}
+                <span className="text-[#2E2C28]">{strike.damage}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Triggered Abilities */}
+        {hazard.abilities && hazard.abilities.length > 0 && (
+          <div className="pt-2 border-t border-[#E8E3D9] space-y-2">
+            {hazard.abilities.map((ab, idx) => (
+              <div key={idx} className="leading-relaxed">
+                <span className="font-bold text-[#1C1B19]">{ab.name}</span>{' '}
+                <ActionIcon
+                  type={ab.actions || ab.actionType}
+                  className="h-3.5 w-auto text-[#1C1B19] -mt-0.5 mr-1"
+                />
+                <RichText
+                  text={ab.description}
+                  rulesMap={rulesMap}
+                  onHoverRule={onHoverRule}
+                  onLeaveRule={onLeaveRule}
+                  onPinRule={onPinRule}
+                  depth={0}
+                />
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Complex Hazard Routine */}
+        {hazard.routine && (
+          <div className="pt-2 border-t border-[#E8E3D9] bg-[#FAF9F6] -mx-4 px-4 py-2.5 leading-relaxed">
+            <span className="font-bold text-[#8C2318]">Routine</span>{' '}
+            <RichText
+              text={hazard.routine}
+              rulesMap={rulesMap}
+              onHoverRule={onHoverRule}
+              onLeaveRule={onLeaveRule}
+              onPinRule={onPinRule}
+              depth={0}
+            />
+          </div>
+        )}
+
+        {/* Reset */}
+        {hazard.reset && (
+          <div className="pt-2 border-t border-[#E8E3D9] text-xs text-[#57534C] leading-relaxed">
+            <span className="font-bold text-[#1C1B19]">Reset</span> {hazard.reset}
+          </div>
+        )}
+      </div>
+    </article>
+  );
+};
+
+// ============================================================================
+// 5. INITIATIVE TRACKER ROW (LEDGER STYLE)
+// ============================================================================
+
+const CombatantRow = ({
+  combatant,
+  isActive,
+  onSelectCreature,
+  onSelectHazard,
+  onUpdate,
+  onRemove,
+  rulesMap,
+  onHoverRule,
+  onLeaveRule,
+  onPinRule,
+}) => {
+  const [hpDelta, setHpDelta] = useState('');
+  const [addingCond, setAddingCond] = useState(false);
+  const [condName, setCondName] = useState('Frightened');
+  const [condVal, setCondVal] = useState('1');
+  const [condRounds, setCondRounds] = useState('');
+
+  const hpPct = Math.max(0, Math.min(100, (combatant.hp / Math.max(1, combatant.maxHp)) * 100));
+
+  const applyHpChange = (e) => {
+    e.preventDefault();
+    const raw = hpDelta.trim();
+    if (!raw) return;
+
+    let newHp = combatant.hp;
+    let newTemp = combatant.tempHp || 0;
+
+    if (raw.startsWith('-')) {
+      const dmg = parseInt(raw.slice(1), 10);
+      if (!Number.isNaN(dmg)) {
+        const absorbed = Math.min(newTemp, dmg);
+        newTemp -= absorbed;
+        newHp = Math.max(0, newHp - (dmg - absorbed));
+      }
+    } else if (raw.startsWith('+')) {
+      const heal = parseInt(raw.slice(1), 10);
+      if (!Number.isNaN(heal)) {
+        newHp = Math.min(combatant.maxHp, newHp + heal);
+      }
+    } else if (raw.toLowerCase().startsWith('t')) {
+      const tmp = parseInt(raw.slice(1), 10);
+      if (!Number.isNaN(tmp)) newTemp = Math.max(0, tmp);
+    } else {
+      const exact = parseInt(raw, 10);
+      if (!Number.isNaN(exact)) newHp = Math.max(0, Math.min(combatant.maxHp, exact));
+    }
+
+    onUpdate(combatant.instanceId, { hp: newHp, tempHp: newTemp });
+    setHpDelta('');
+  };
+
+  const handleAddCondition = (e) => {
+    e.preventDefault();
+    if (!condName.trim()) return;
+    const preset = COMMON_CONDITIONS.find((c) => c.name.toLowerCase() === condName.toLowerCase());
+    const parsedVal = preset?.valued || condVal ? parseInt(condVal, 10) || null : null;
+    const parsedRounds = condRounds ? parseInt(condRounds, 10) || null : null;
+
+    const nextConds = [
+      ...combatant.conditions,
+      {
+        id: `${Date.now()}-${Math.random()}`,
+        name: condName.trim(),
+        value: parsedVal,
+        rounds: parsedRounds,
+      },
+    ];
+    onUpdate(combatant.instanceId, { conditions: nextConds });
+    setAddingCond(false);
+    setCondRounds('');
+  };
+
+  const adjustConditionValue = (condId, delta) => {
+    const nextConds = combatant.conditions
+      .map((c) => {
+        if (c.id !== condId) return c;
+        const nextVal = (c.value || 1) + delta;
+        return nextVal <= 0 ? null : { ...c, value: nextVal };
+      })
+      .filter(Boolean);
+    onUpdate(combatant.instanceId, { conditions: nextConds });
+  };
+
+  const removeCondition = (condId) => {
+    onUpdate(combatant.instanceId, {
+      conditions: combatant.conditions.filter((c) => c.id !== condId),
+    });
+  };
+
+  const activeAccent = combatant.isPC
+    ? 'border-l-[#2B5B4C]'
+    : combatant.isHazard
+    ? 'border-l-[#B47B09]'
+    : 'border-l-[#8C2318]';
+
+  const hasLinkedStatblock = Boolean(combatant.creatureId || combatant.hazardId);
+
+  return (
+    <div
+      className={`border-b border-[#E0DBD1] border-l-[3px] px-3.5 py-2.5 transition-colors ${
+        isActive
+          ? `${activeAccent} bg-[#FAF8F2]`
+          : 'border-l-transparent bg-[#FFFFFF] hover:bg-[#FAF9F6]'
+      }`}
+    >
+      {/* Top Row: Initiative + Name + AC + Remove */}
+      <div className="flex items-center gap-2.5">
+        <input
+          type="number"
+          aria-label="Initiative"
+          value={combatant.initiative}
+          onChange={(e) =>
+            onUpdate(combatant.instanceId, { initiative: parseInt(e.target.value, 10) || 0 })
+          }
+          className={`w-10 text-center tabular font-bold text-sm py-1 rounded-sm border focus:outline-none focus:border-[#1C1B19] ${
+            isActive
+              ? 'bg-[#1C1B19] border-[#1C1B19] text-[#FAF9F6]'
+              : 'bg-[#F6F4EE] border-[#D6D0C4] text-[#1C1B19]'
+          }`}
+        />
+
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                if (combatant.creatureId) onSelectCreature(combatant.creatureId);
+                else if (combatant.hazardId) onSelectHazard(combatant.hazardId);
+              }}
+              className={`font-bold text-sm truncate text-left ${
+                hasLinkedStatblock
+                  ? 'text-[#1C1B19] hover:text-[#8C2318] cursor-pointer underline decoration-[#D6D0C4] underline-offset-2'
+                  : 'text-[#2B5B4C] cursor-default'
+              }`}
+            >
+              {combatant.name}
+            </button>
+            <span
+              className={`font-display text-[10px] uppercase tracking-wider font-bold px-1 py-0.5 rounded-[2px] leading-none ${
+                combatant.isPC
+                  ? 'bg-[#EFF6F3] text-[#2B5B4C] border border-[#2B5B4C]/25'
+                  : combatant.isHazard
+                  ? 'bg-[#FAF4E6] text-[#6B4A10] border border-[#D8BE87]'
+                  : 'bg-[#FBF2F0] text-[#8C2318] border border-[#8C2318]/25'
+              }`}
+            >
+              {combatant.isPC ? 'PC' : combatant.isHazard ? 'HAZARD' : 'NPC'}
+            </span>
+          </div>
+        </div>
+
+        <div className="tabular text-xs text-[#57534C] shrink-0 flex items-center gap-1.5">
+          {combatant.hardness !== undefined && (
+            <span title="Hardness" className="text-[11px] text-[#6B4A10]">
+              <span className="text-[9px] font-semibold uppercase mr-0.5">HDN</span>
+              <strong>{combatant.hardness}</strong>
+            </span>
+          )}
+          <span title="Armor Class">
+            <span className="text-[10px] font-semibold text-[#78736A] uppercase mr-0.5">AC</span>
+            <strong className="text-[#1C1B19]">{combatant.ac}</strong>
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onRemove(combatant.instanceId)}
+          title="Remove from Initiative"
+          className="text-[#9E988E] hover:text-[#8C2318] p-0.5 cursor-pointer"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+        </button>
+      </div>
+
+      {/* HP Bar & Inline Math Input */}
+      <div className="mt-2 flex items-center gap-2.5">
+        <div className="flex-1">
+          <div className="flex items-baseline justify-between text-xs mb-1 tabular">
+            <span className="font-bold text-[#1C1B19]">
+              {combatant.hp}
+              <span className="text-[#78736A] font-normal">/{combatant.maxHp}</span>
+              {combatant.tempHp > 0 && (
+                <span className="ml-1.5 text-[#273E63] font-semibold">+{combatant.tempHp}t</span>
+              )}
+            </span>
+            {combatant.hp === 0 && (
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#8C2318]">
+                {combatant.isPC ? 'Dying' : 'Defeated'}
+              </span>
+            )}
+          </div>
+          <div className="h-1.5 w-full bg-[#ECE8DF] overflow-hidden">
+            <div
+              className={`h-full transition-all duration-200 ${
+                hpPct > 50 ? 'bg-[#2B5B4C]' : hpPct > 25 ? 'bg-[#B47B09]' : 'bg-[#8C2318]'
+              }`}
+              style={{ width: `${hpPct}%` }}
+            />
+          </div>
+        </div>
+
+        <form onSubmit={applyHpChange} className="flex items-center">
+          <input
+            type="text"
+            value={hpDelta}
+            onChange={(e) => setHpDelta(e.target.value)}
+            placeholder="-5 / +4"
+            title="Type -8 for damage, +5 for healing, t5 for temp HP, or exact number, then Enter"
+            className="w-16 px-1.5 py-0.5 text-xs tabular rounded-sm bg-[#F6F4EE] border border-[#D6D0C4] text-[#1C1B19] placeholder:text-[#9E988E] focus:outline-none focus:border-[#1C1B19] focus:bg-[#FFFFFF]"
+          />
+        </form>
+      </div>
+
+      {/* Conditions Strip */}
+      <div className="mt-2 flex flex-wrap items-center gap-1">
+        {combatant.conditions.map((cond) => {
+          const matchedRule = lookupRuleTerm(cond.name, rulesMap);
+          return (
+            <span
+              key={cond.id}
+              onMouseEnter={matchedRule ? (e) => onHoverRule(matchedRule, e, 0) : undefined}
+              onMouseLeave={matchedRule ? onLeaveRule : undefined}
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] text-[11px] bg-[#FAF4E6] border border-[#D8BE87] text-[#6B4A10]"
+            >
+              <button
+                type="button"
+                onClick={() => matchedRule && onPinRule(matchedRule)}
+                className="font-medium hover:underline cursor-pointer"
+              >
+                {cond.name}
+                {cond.value ? ` ${cond.value}` : ''}
+              </button>
+              {cond.value !== null && (
+                <button
+                  type="button"
+                  onClick={() => adjustConditionValue(cond.id, -1)}
+                  title="Decrease value"
+                  className="text-[10px] px-0.5 text-[#8A6118] hover:text-[#1C1B19] cursor-pointer"
+                >
+                  −
+                </button>
+              )}
+              {cond.rounds !== null && (
+                <span className="tabular text-[10px] text-[#8A6118] border-l border-[#D8BE87] pl-1">
+                  {cond.rounds}r
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => removeCondition(cond.id)}
+                className="text-[#8A6118] hover:text-[#8C2318] cursor-pointer"
+              >
+                <X className="w-2.5 h-2.5" />
+              </button>
+            </span>
+          );
+        })}
+
+        {!addingCond ? (
+          <button
+            type="button"
+            onClick={() => setAddingCond(true)}
+            className="text-[11px] text-[#78736A] hover:text-[#1C1B19] px-1.5 py-0.5 rounded-[2px] border border-dashed border-[#D6D0C4] hover:border-[#78736A] transition-colors cursor-pointer"
+          >
+            + Condition
+          </button>
+        ) : (
+          <form onSubmit={handleAddCondition} className="w-full mt-1 flex flex-wrap items-center gap-1">
+            <select
+              value={condName}
+              onChange={(e) => {
+                setCondName(e.target.value);
+                const preset = COMMON_CONDITIONS.find((c) => c.name === e.target.value);
+                setCondVal(preset?.valued ? '1' : '');
+              }}
+              className="text-xs rounded-sm bg-[#FFFFFF] border border-[#D6D0C4] text-[#1C1B19] px-1.5 py-1 focus:outline-none focus:border-[#1C1B19]"
+            >
+              {COMMON_CONDITIONS.map((c) => (
+                <option key={c.name} value={c.name}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+            <input
+              type="number"
+              min="1"
+              value={condVal}
+              onChange={(e) => setCondVal(e.target.value)}
+              placeholder="Val"
+              className="w-11 text-xs tabular rounded-sm bg-[#FFFFFF] border border-[#D6D0C4] text-[#1C1B19] px-1.5 py-1"
+            />
+            <input
+              type="number"
+              min="1"
+              value={condRounds}
+              onChange={(e) => setCondRounds(e.target.value)}
+              placeholder="Rnds"
+              className="w-12 text-xs tabular rounded-sm bg-[#FFFFFF] border border-[#D6D0C4] text-[#1C1B19] px-1.5 py-1"
+            />
+            <button
+              type="submit"
+              className="p-1 rounded-sm bg-[#1C1B19] hover:bg-[#3A3834] text-[#FAF9F6] cursor-pointer"
+            >
+              <Check className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setAddingCond(false)}
+              className="p-1 rounded-sm bg-[#ECE8DF] hover:bg-[#D6D0C4] text-[#57534C] cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// ============================================================================
+// 6. GLOBAL COMMAND PALETTE (CTRL+K)
+// ============================================================================
+
+const SearchModal = ({
+  isOpen,
+  onClose,
+  creatures,
+  hazards,
+  spells,
+  feats,
+  equipment,
+  tables,
+  rules,
+  onPinItem,
+  onAddCreatureToInit,
+  onAddHazardToInit,
+}) => {
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState('all');
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setQuery('');
+      setSelectedIndex(0);
+      setTimeout(() => inputRef.current?.focus(), 10);
+    }
+  }, [isOpen]);
+
+  const results = useMemo(() => {
+    let rawQuery = query.trim().toLowerCase();
+    let effectiveFilter = filter;
+
+    // Prefix shorthands: c: creatures, h: hazards, s: spells, f: feats, e: equipment, t: tables, r: rules
+    const prefixMatch = rawQuery.match(/^([chsfetr]):\s*(.*)$/);
+    if (prefixMatch) {
+      const map = {
+        c: 'creatures',
+        h: 'hazards',
+        s: 'spells',
+        f: 'feats',
+        e: 'equipment',
+        t: 'tables',
+        r: 'rules',
+      };
+      effectiveFilter = map[prefixMatch[1]];
+      rawQuery = prefixMatch[2].trim();
+    }
+
+    const docs = [
+      ...creatures.map((c) => ({
+        uid: `creature:${c.id}`,
+        pinType: 'creature',
+        kind: 'creature',
+        name: c.name,
+        subtitle: `Creature ${c.level} • ${c.traits.join(', ')}`,
+        searchStr: `${c.name} ${c.traits.join(' ')} creature level ${c.level}`.toLowerCase(),
+        data: c,
+      })),
+      ...hazards.map((h) => ({
+        uid: `hazard:${h.id}`,
+        pinType: 'hazard',
+        kind: 'hazard',
+        name: h.name,
+        subtitle: `Hazard ${h.level} (${h.complexity}) • ${h.traits.join(', ')}`,
+        searchStr: `${h.name} ${h.complexity} ${h.traits.join(' ')} hazard trap level ${h.level}`.toLowerCase(),
+        data: h,
+      })),
+      ...spells.map((s) => ({
+        uid: `spell:${s.id}`,
+        pinType: 'spell',
+        kind: s.rank === 0 ? 'cantrip' : `spell ${s.rank}`,
+        name: s.name,
+        subtitle: `${(s.traditions || []).join(', ')} • ${s.summary}`,
+        searchStr: `${s.name} spell cantrip rank ${s.rank} ${(s.traditions || []).join(' ')} ${(s.traits || []).join(' ')} ${s.summary}`.toLowerCase(),
+        data: s,
+      })),
+      ...feats.map((f) => ({
+        uid: `feat:${f.id}`,
+        pinType: 'feat',
+        kind: `feat ${f.level}`,
+        name: f.name,
+        subtitle: `${f.featType} feat • ${f.summary}`,
+        searchStr: `${f.name} feat ${f.featType} level ${f.level} ${(f.traits || []).join(' ')} ${f.summary}`.toLowerCase(),
+        data: f,
+      })),
+      ...equipment.map((eq) => ({
+        uid: `equipment:${eq.id}`,
+        pinType: 'equipment',
+        kind: eq.itemType === 'consumable' ? 'consumable' : `item ${eq.level}`,
+        name: eq.name,
+        subtitle: `${eq.price || ''} • Bulk ${eq.bulk ?? '—'} • ${eq.summary}`,
+        searchStr: `${eq.name} equipment item ${eq.itemType || ''} level ${eq.level} ${(eq.traits || []).join(' ')} ${eq.summary}`.toLowerCase(),
+        data: eq,
+      })),
+      ...tables.map((t) => ({
+        uid: `table:${t.id}`,
+        pinType: 'table',
+        kind: 'table',
+        name: t.name,
+        subtitle: t.summary,
+        searchStr: `${t.name} table ${(t.tags || []).join(' ')} ${t.summary}`.toLowerCase(),
+        data: t,
+      })),
+      ...rules.map((r) => ({
+        uid: `rule:${r.id}`,
+        pinType: 'rule',
+        kind: r.category,
+        name: r.name,
+        subtitle: r.summary,
+        searchStr: `${r.name} ${r.category} ${r.traits.join(' ')} ${r.summary}`.toLowerCase(),
+        data: r,
+      })),
+    ];
+
+    return docs
+      .filter((d) => {
+        if (effectiveFilter === 'creatures' && d.pinType !== 'creature') return false;
+        if (effectiveFilter === 'hazards' && d.pinType !== 'hazard') return false;
+        if (effectiveFilter === 'spells' && d.pinType !== 'spell') return false;
+        if (effectiveFilter === 'feats' && d.pinType !== 'feat') return false;
+        if (effectiveFilter === 'equipment' && d.pinType !== 'equipment') return false;
+        if (effectiveFilter === 'tables' && d.pinType !== 'table') return false;
+        if (effectiveFilter === 'rules' && d.pinType !== 'rule') return false;
+        if (!rawQuery) return true;
+        return rawQuery.split(/\s+/).every((tok) => d.searchStr.includes(tok));
+      })
+      .sort((a, b) => {
+        if (!rawQuery) return a.name.localeCompare(b.name);
+        const aStarts = a.name.toLowerCase().startsWith(rawQuery) ? 0 : 1;
+        const bStarts = b.name.toLowerCase().startsWith(rawQuery) ? 0 : 1;
+        return aStarts - bStarts || a.name.localeCompare(b.name);
+      })
+      .slice(0, 25);
+  }, [query, filter, creatures, hazards, spells, feats, equipment, tables, rules]);
+
+  useEffect(() => {
+    setSelectedIndex(0);
+  }, [query, filter]);
+
+  const handleKeyDown = (e) => {
+    if (e.key === 'Escape') {
+      onClose();
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setSelectedIndex((i) => Math.min(results.length - 1, i + 1));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setSelectedIndex((i) => Math.max(0, i - 1));
+    } else if (e.key === 'Enter' && results[selectedIndex]) {
+      e.preventDefault();
+      const chosen = results[selectedIndex];
+      if (e.shiftKey && chosen.pinType === 'creature') {
+        onAddCreatureToInit(chosen.data);
+      } else if (e.shiftKey && chosen.pinType === 'hazard' && chosen.data.complexity === 'complex') {
+        onAddHazardToInit(chosen.data);
+      } else {
+        onPinItem(chosen.pinType, chosen.data);
+      }
+      onClose();
+    }
+  };
+
+  if (!isOpen) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-40 bg-[#1C1B19]/40 flex items-start justify-center pt-[10vh] px-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-2xl rounded-sm border border-[#1C1B19]/25 bg-[#FFFFFF] shadow-[0_16px_48px_rgba(28,27,25,0.18)] overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center gap-3 px-4 py-3 border-b border-[#E0DBD1] bg-[#FAF9F6]">
+          <Search className="w-4 h-4 text-[#78736A]" />
+          <input
+            ref={inputRef}
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder="Prefix: c: creatures, h: hazards, s: spells, f: feats, e: items, t: tables, r: rules..."
+            className="flex-1 bg-transparent text-[#1C1B19] placeholder:text-[#9E988E] focus:outline-none text-sm"
+          />
+          <kbd className="tabular text-[10px] font-semibold px-1.5 py-0.5 rounded-sm bg-[#FFFFFF] text-[#78736A] border border-[#D6D0C4]">
+            ESC
+          </kbd>
+        </div>
+
+        <div className="flex items-center justify-between px-4 py-2 bg-[#F6F4EE] border-b border-[#E0DBD1] text-xs gap-2">
+          <div className="flex items-center gap-1 flex-wrap">
+            {['all', 'creatures', 'hazards', 'spells', 'feats', 'equipment', 'tables', 'rules'].map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setFilter(tab)}
+                className={`px-2 py-1 rounded-sm capitalize font-medium cursor-pointer transition-colors ${
+                  filter === tab
+                    ? 'bg-[#1C1B19] text-[#FAF9F6]'
+                    : 'text-[#57534C] hover:text-[#1C1B19] hover:bg-[#ECE8DF]'
+                }`}
+              >
+                {tab === 'equipment' ? 'Items' : tab}
+              </button>
+            ))}
+          </div>
+          <span className="text-[11px] text-[#78736A] hidden md:inline shrink-0">
+            <strong className="text-[#1C1B19]">Enter</strong> pin &bull;{' '}
+            <strong className="text-[#1C1B19]">Shift+Enter</strong> init
+          </span>
+        </div>
+
+        <div className="max-h-[55vh] overflow-y-auto divide-y divide-[#ECE8DF]">
+          {results.length === 0 ? (
+            <div className="p-8 text-center text-sm text-[#78736A]">
+              No matching creatures, hazards, spells, feats, items, tables, or rules found.
+            </div>
+          ) : (
+            results.map((item, idx) => {
+              const badgeStyle =
+                item.pinType === 'creature'
+                  ? 'bg-[#FBF2F0] text-[#8C2318] border-[#8C2318]/25'
+                  : item.pinType === 'hazard' || item.pinType === 'equipment'
+                  ? 'bg-[#FAF4E6] text-[#6B4A10] border-[#D8BE87]'
+                  : item.pinType === 'spell' || item.pinType === 'table'
+                  ? 'bg-[#EEF2F7] text-[#273E63] border-[#273E63]/25'
+                  : 'bg-[#EFF6F3] text-[#2B5B4C] border-[#2B5B4C]/25';
+
+              const canRollInit =
+                item.pinType === 'creature' ||
+                (item.pinType === 'hazard' && item.data.complexity === 'complex');
+
+              return (
+                <div
+                  key={item.uid}
+                  onMouseEnter={() => setSelectedIndex(idx)}
+                  onClick={() => {
+                    onPinItem(item.pinType, item.data);
+                    onClose();
+                  }}
+                  className={`px-4 py-2.5 flex items-center justify-between gap-3 cursor-pointer ${
+                    idx === selectedIndex ? 'bg-[#F6F4EE]' : 'bg-[#FFFFFF]'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-display font-bold uppercase tracking-[0.02em] text-base text-[#1C1B19] truncate">
+                        {item.name}
+                      </span>
+                      <span
+                        className={`font-display text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded-[2px] border leading-none ${badgeStyle}`}
+                      >
+                        {item.kind}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#57534C] truncate mt-0.5">{item.subtitle}</p>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {canRollInit && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (item.pinType === 'creature') onAddCreatureToInit(item.data);
+                          else onAddHazardToInit(item.data);
+                          onClose();
+                        }}
+                        className="flex items-center gap-1 px-2 py-1 rounded-sm text-xs font-medium bg-[#FBF2F0] hover:bg-[#8C2318] text-[#8C2318] hover:text-[#FAF9F6] border border-[#8C2318]/30 transition-colors cursor-pointer"
+                      >
+                        <Swords className="w-3 h-3" /> Init
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="flex items-center gap-1 px-2 py-1 rounded-sm text-xs font-medium bg-[#F6F4EE] hover:bg-[#1C1B19] text-[#1C1B19] hover:text-[#FAF9F6] border border-[#D6D0C4] transition-colors cursor-pointer"
+                    >
+                      <Pin className="w-3 h-3" /> Pin
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ============================================================================
+// 7. JSON IMPORT MODAL
+// ============================================================================
+
+const ImportModal = ({ isOpen, onClose, onImportData }) => {
+  const [status, setStatus] = useState(null);
+  const [auditWarnings, setAuditWarnings] = useState([]);
+
+  if (!isOpen) return null;
+
+  const handleFile = async (e, targetType) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      if (!Array.isArray(parsed)) {
+        throw new Error('JSON must be an array of normalized records.');
+      }
+      onImportData(targetType, parsed);
+      if (
+        targetType === 'rules' ||
+        targetType === 'spells' ||
+        targetType === 'feats' ||
+        targetType === 'equipment'
+      ) {
+        const warnings = auditRulesDataset(parsed);
+        setAuditWarnings(warnings);
+        setStatus({
+          type: warnings.length === 0 ? 'ok' : 'warn',
+          msg:
+            warnings.length === 0
+              ? `Imported ${parsed.length} ${targetType} from ${file.name}. Audit passed.`
+              : `Imported ${parsed.length} ${targetType} with ${warnings.length} audit warning(s).`,
+        });
+      } else {
+        setAuditWarnings([]);
+        setStatus({ type: 'ok', msg: `Imported ${parsed.length} ${targetType} from ${file.name}.` });
+      }
+    } catch (err) {
+      setAuditWarnings([]);
+      setStatus({ type: 'err', msg: err.message || 'Invalid JSON file.' });
+    }
+    e.target.value = '';
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-40 bg-[#1C1B19]/40 flex items-center justify-center p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-md rounded-sm border border-[#1C1B19]/25 bg-[#FFFFFF] p-5 shadow-[0_16px_48px_rgba(28,27,25,0.18)]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between pb-2.5 mb-3 border-b-2 border-[#1C1B19]">
+          <h2 className="font-display text-lg font-bold uppercase tracking-[0.03em] text-[#1C1B19] flex items-center gap-2">
+            <Upload className="w-4 h-4 text-[#8C2318]" /> Import PF2e JSON Datasets
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-[#78736A] hover:text-[#1C1B19] cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <p className="text-xs text-[#57534C] leading-relaxed mb-3">
+          Load normalized JSON bundles generated by your build script. Imported records merge with
+          the active session dataset.
+        </p>
+
+        <div className="space-y-2 max-h-[52vh] overflow-y-auto pr-0.5">
+          {[
+            { key: 'creatures', label: 'Import Creatures JSON', hint: 'creatures.json' },
+            { key: 'hazards', label: 'Import Hazards JSON', hint: 'hazards.json (Simple & Complex)' },
+            { key: 'spells', label: 'Import Spells JSON', hint: 'spells.json (Cantrips, Ranked, Focus)' },
+            { key: 'feats', label: 'Import Feats JSON', hint: 'feats.json (Class, Skill, General)' },
+            { key: 'equipment', label: 'Import Equipment JSON', hint: 'equipment.json (Items & consumables)' },
+            { key: 'tables', label: 'Import GM Tables JSON', hint: 'tables.json (Structured tables)' },
+            { key: 'rules', label: 'Import Rules JSON', hint: 'rules.json (Conditions, actions, traits)' },
+            { key: 'encounters', label: 'Import Encounters JSON', hint: 'encounters.json (Saved encounters)' },
+          ].map((item) => (
+            <label
+              key={item.key}
+              className="flex items-center justify-between p-2.5 rounded-sm border border-[#D6D0C4] bg-[#FAF9F6] hover:border-[#1C1B19] cursor-pointer transition-colors"
+            >
+              <div>
+                <div className="text-sm font-semibold text-[#1C1B19]">{item.label}</div>
+                <div className="text-[11px] text-[#78736A]">{item.hint}</div>
+              </div>
+              <span className="text-xs font-medium px-2.5 py-1 rounded-sm bg-[#1C1B19] text-[#FAF9F6]">
+                Choose File
+              </span>
+              <input
+                type="file"
+                accept=".json"
+                onChange={(e) => handleFile(e, item.key)}
+                className="hidden"
+              />
+            </label>
+          ))}
+        </div>
+
+        {status && (
+          <div
+            className={`mt-4 p-2.5 rounded-sm text-xs border ${
+              status.type === 'ok'
+                ? 'bg-[#EFF6F3] border-[#2B5B4C]/30 text-[#2B5B4C]'
+                : status.type === 'warn'
+                ? 'bg-[#FAF4E6] border-[#D8BE87] text-[#6B4A10]'
+                : 'bg-[#FBF2F0] border-[#8C2318]/30 text-[#8C2318]'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              {status.type === 'ok' ? (
+                <Check className="w-4 h-4 shrink-0" />
+              ) : (
+                <AlertCircle className="w-4 h-4 shrink-0" />
+              )}
+              <span className="font-medium">{status.msg}</span>
+            </div>
+            {auditWarnings.length > 0 && (
+              <ul className="mt-2 pl-5 list-disc space-y-0.5 max-h-28 overflow-y-auto text-[11px]">
+                {auditWarnings.slice(0, 10).map((w, idx) => (
+                  <li key={idx}>{w}</li>
+                ))}
+                {auditWarnings.length > 10 && (
+                  <li>...and {auditWarnings.length - 10} more warning(s).</li>
+                )}
+              </ul>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// ============================================================================
+// 7B. ENCOUNTERS SLIDE-OVER DRAWER
+// ============================================================================
+
+const EncountersDrawer = ({
+  isOpen,
+  onClose,
+  encounters,
+  creatures,
+  hazards,
+  creaturesMap,
+  hazardsMap,
+  combatants,
+  onLoadEncounter,
+  onSaveEncounter,
+  onDeleteEncounter,
+  onExportEncounters,
+}) => {
+  const [building, setBuilding] = useState(false);
+  const [draftName, setDraftName] = useState('');
+  const [draftLevel, setDraftLevel] = useState(1);
+  const [draftNotes, setDraftNotes] = useState('');
+  const [draftCreatures, setDraftCreatures] = useState([]);
+  const [draftHazards, setDraftHazards] = useState([]);
+  const [selectedCreatureId, setSelectedCreatureId] = useState(creatures[0]?.id || '');
+  const [selectedHazardId, setSelectedHazardId] = useState(hazards[0]?.id || '');
+
+  useEffect(() => {
+    if (!selectedCreatureId && creatures[0]) setSelectedCreatureId(creatures[0].id);
+  }, [creatures, selectedCreatureId]);
+
+  useEffect(() => {
+    if (!selectedHazardId && hazards[0]) setSelectedHazardId(hazards[0].id);
+  }, [hazards, selectedHazardId]);
+
+  if (!isOpen) return null;
+
+  const resetDraft = () => {
+    setDraftName('');
+    setDraftLevel(1);
+    setDraftNotes('');
+    setDraftCreatures([]);
+    setDraftHazards([]);
+    setBuilding(false);
+  };
+
+  const startFromCurrentCombat = () => {
+    const cCounts = new Map();
+    const hCounts = new Map();
+
+    for (const c of combatants) {
+      if (c.creatureId) cCounts.set(c.creatureId, (cCounts.get(c.creatureId) || 0) + 1);
+      if (c.hazardId) hCounts.set(c.hazardId, (hCounts.get(c.hazardId) || 0) + 1);
+    }
+
+    setDraftName(`Encounter ${encounters.length + 1}`);
+    setDraftLevel(1);
+    setDraftNotes('');
+    setDraftCreatures(Array.from(cCounts.entries()).map(([id, count]) => ({ id, count })));
+    setDraftHazards(Array.from(hCounts.entries()).map(([id, count]) => ({ id, count })));
+    setBuilding(true);
+  };
+
+  const addDraftEntry = (kind, id) => {
+    if (!id) return;
+    const setter = kind === 'creature' ? setDraftCreatures : setDraftHazards;
+    setter((prev) => {
+      const existing = prev.find((item) => item.id === id);
+      if (existing) {
+        return prev.map((item) => (item.id === id ? { ...item, count: item.count + 1 } : item));
+      }
+      return [...prev, { id, count: 1 }];
+    });
+  };
+
+  const adjustDraftCount = (kind, id, delta) => {
+    const setter = kind === 'creature' ? setDraftCreatures : setDraftHazards;
+    setter((prev) =>
+      prev
+        .map((item) => (item.id === id ? { ...item, count: item.count + delta } : item))
+        .filter((item) => item.count > 0)
+    );
+  };
+
+  const handleSubmitDraft = (e) => {
+    e.preventDefault();
+    if (!draftName.trim() || (draftCreatures.length === 0 && draftHazards.length === 0)) return;
+    onSaveEncounter({
+      id: `enc-${Date.now()}`,
+      name: draftName.trim(),
+      partyLevel: parseInt(draftLevel, 10) || 1,
+      notes: draftNotes.trim(),
+      creatures: draftCreatures,
+      hazards: draftHazards,
+    });
+    resetDraft();
+  };
+
+  const draftBudget = calcEncounterBudget(
+    { partyLevel: parseInt(draftLevel, 10) || 1, creatures: draftCreatures, hazards: draftHazards },
+    creaturesMap,
+    hazardsMap
+  );
+
+  return (
+    <div
+      className="fixed inset-0 z-40 bg-[#1C1B19]/35 flex justify-start"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-md h-full bg-[#FFFFFF] border-r border-[#1C1B19]/25 shadow-[12px_0_36px_rgba(28,27,25,0.16)] flex flex-col"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Drawer Header */}
+        <div className="px-4 py-3 bg-[#FAF9F6] border-b border-[#D6D0C4] flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <FolderOpen className="w-4 h-4 text-[#8C2318]" />
+            <h2 className="font-display text-lg font-bold uppercase tracking-[0.04em] text-[#1C1B19]">
+              Encounters
+            </h2>
+            <span className="tabular text-xs text-[#78736A]">({encounters.length})</span>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onExportEncounters}
+              title="Export encounters.json"
+              className="flex items-center gap-1 px-2 py-1 rounded-sm bg-[#FFFFFF] hover:bg-[#F6F4EE] border border-[#D6D0C4] text-[11px] font-medium text-[#57534C] hover:text-[#1C1B19] cursor-pointer"
+            >
+              <Download className="w-3 h-3" /> Export
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1 text-[#78736A] hover:text-[#1C1B19] cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Action Strip */}
+        {!building && (
+          <div className="px-4 py-2.5 bg-[#F6F4EE] border-b border-[#E0DBD1] flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setBuilding(true)}
+              className="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-sm bg-[#1C1B19] hover:bg-[#3A3834] text-[#FAF9F6] text-xs font-medium cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" /> New Encounter
+            </button>
+            <button
+              type="button"
+              onClick={startFromCurrentCombat}
+              className="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-sm bg-[#FFFFFF] hover:bg-[#FAF9F6] border border-[#D6D0C4] text-[#1C1B19] text-xs font-medium cursor-pointer"
+            >
+              <Save className="w-3.5 h-3.5 text-[#8C2318]" /> Save Current
+            </button>
+          </div>
+        )}
+
+        {/* Drawer Body */}
+        <div className="flex-1 overflow-y-auto p-4 space-y-3">
+          {building ? (
+            <form onSubmit={handleSubmitDraft} className="space-y-3">
+              <div className="flex items-center justify-between pb-1.5 border-b border-[#E0DBD1]">
+                <span className="font-display text-sm font-bold uppercase tracking-[0.05em] text-[#1C1B19]">
+                  Build Encounter
+                </span>
+                <span
+                  className={`font-display text-[11px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-[2px] border tabular ${draftBudget.badgeClass}`}
+                >
+                  {draftBudget.threat} &bull; {draftBudget.xp} XP
+                </span>
+              </div>
+
+              <div className="grid grid-cols-4 gap-2">
+                <div className="col-span-3">
+                  <label className="block text-[11px] font-semibold text-[#57534C] mb-1">
+                    Encounter Name
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={draftName}
+                    onChange={(e) => setDraftName(e.target.value)}
+                    placeholder="e.g., A4. Collapsed Bridge"
+                    className="w-full px-2.5 py-1.5 text-xs rounded-sm bg-[#FAF9F6] border border-[#D6D0C4] text-[#1C1B19] focus:outline-none focus:border-[#1C1B19]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#57534C] mb-1">
+                    Party Lvl
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="20"
+                    value={draftLevel}
+                    onChange={(e) => setDraftLevel(e.target.value)}
+                    className="w-full px-2 py-1.5 text-xs tabular rounded-sm bg-[#FAF9F6] border border-[#D6D0C4] text-[#1C1B19] focus:outline-none focus:border-[#1C1B19]"
+                  />
+                </div>
+              </div>
+
+              {/* Add Creatures */}
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-semibold text-[#57534C]">Creatures</label>
+                <div className="flex gap-1.5">
+                  <select
+                    value={selectedCreatureId}
+                    onChange={(e) => setSelectedCreatureId(e.target.value)}
+                    className="flex-1 text-xs rounded-sm bg-[#FAF9F6] border border-[#D6D0C4] px-2 py-1.5 text-[#1C1B19]"
+                  >
+                    {creatures.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} (Lvl {c.level})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => addDraftEntry('creature', selectedCreatureId)}
+                    className="px-2.5 py-1.5 rounded-sm bg-[#FBF2F0] hover:bg-[#8C2318] text-[#8C2318] hover:text-[#FAF9F6] border border-[#8C2318]/30 text-xs font-medium cursor-pointer"
+                  >
+                    + Add
+                  </button>
+                </div>
+
+                {draftCreatures.length > 0 && (
+                  <div className="space-y-1 pt-1">
+                    {draftCreatures.map((entry) => {
+                      const c = creaturesMap.get(entry.id);
+                      if (!c) return null;
+                      return (
+                        <div
+                          key={entry.id}
+                          className="flex items-center justify-between px-2.5 py-1.5 rounded-sm bg-[#FAF9F6] border border-[#E0DBD1] text-xs"
+                        >
+                          <span className="font-medium text-[#1C1B19]">
+                            {c.name}{' '}
+                            <span className="text-[#78736A] tabular">(Lvl {c.level})</span>
+                          </span>
+                          <div className="flex items-center gap-1.5 tabular">
+                            <button
+                              type="button"
+                              onClick={() => adjustDraftCount('creature', entry.id, -1)}
+                              className="w-5 h-5 rounded-xs bg-[#ECE8DF] hover:bg-[#D6D0C4] text-[#1C1B19] font-bold cursor-pointer"
+                            >
+                              −
+                            </button>
+                            <span className="w-4 text-center font-bold">{entry.count}</span>
+                            <button
+                              type="button"
+                              onClick={() => adjustDraftCount('creature', entry.id, 1)}
+                              className="w-5 h-5 rounded-xs bg-[#ECE8DF] hover:bg-[#D6D0C4] text-[#1C1B19] font-bold cursor-pointer"
+                            >
+                              +
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Add Hazards */}
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-semibold text-[#57534C]">Hazards</label>
+                <div className="flex gap-1.5">
+                  <select
+                    value={selectedHazardId}
+                    onChange={(e) => setSelectedHazardId(e.target.value)}
+                    className="flex-1 text-xs rounded-sm bg-[#FAF9F6] border border-[#D6D0C4] px-2 py-1.5 text-[#1C1B19]"
+                  >
+                    {hazards.map((h) => (
+                      <option key={h.id} value={h.id}>
+                        {h.name} ({h.complexity} {h.level})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => addDraftEntry('hazard', selectedHazardId)}
+                    className="px-2.5 py-1.5 rounded-sm bg-[#FAF4E6] hover:bg-[#6B4A10] text-[#6B4A10] hover:text-[#FAF9F6] border border-[#D8BE87] text-xs font-medium cursor-pointer"
+                  >
+                    + Add
+                  </button>
+                </div>
+
+                {draftHazards.length > 0 && (
+                  <div className="space-y-1 pt-1">
+                    {draftHazards.map((entry) => {
+                      const h = hazardsMap.get(entry.id);
+                      if (!h) return null;
+                      return (
+                        <div
+                          key={entry.id}
+                          className="flex items-center justify-between px-2.5 py-1.5 rounded-sm bg-[#FAF9F6] border border-[#E0DBD1] text-xs"
+                        >
+                          <span className="font-medium text-[#1C1B19]">
+                            {h.name}{' '}
+                            <span className="text-[#78736A] tabular">
+                              ({h.complexity} {h.level})
+                            </span>
+                          </span>
+                          <div className="flex items-center gap-1.5 tabular">
+                            <button
+                              type="button"
+                              onClick={() => adjustDraftCount('hazard', entry.id, -1)}
+                              className="w-5 h-5 rounded-xs bg-[#ECE8DF] hover:bg-[#D6D0C4] text-[#1C1B19] font-bold cursor-pointer"
+                            >
+                              −
+                            </button>
+                            <span className="w-4 text-center font-bold">{entry.count}</span>
+                            <button
+                              type="button"
+                              onClick={() => adjustDraftCount('hazard', entry.id, 1)}
+                              className="w-5 h-5 rounded-xs bg-[#ECE8DF] hover:bg-[#D6D0C4] text-[#1C1B19] font-bold cursor-pointer"
+                            >
+                              +
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* GM Notes */}
+              <div>
+                <label className="block text-[11px] font-semibold text-[#57534C] mb-1">
+                  GM Notes &amp; Tactics (optional)
+                </label>
+                <textarea
+                  rows={2}
+                  value={draftNotes}
+                  onChange={(e) => setDraftNotes(e.target.value)}
+                  placeholder="Terrain, cover, ambush triggers, tactics..."
+                  className="w-full px-2.5 py-1.5 text-xs rounded-sm bg-[#FAF9F6] border border-[#D6D0C4] text-[#1C1B19] focus:outline-none focus:border-[#1C1B19]"
+                />
+              </div>
+
+              <div className="flex items-center gap-2 pt-2 border-t border-[#E0DBD1]">
+                <button
+                  type="submit"
+                  disabled={!draftName.trim() || (draftCreatures.length === 0 && draftHazards.length === 0)}
+                  className="flex-1 py-1.5 rounded-sm bg-[#8C2318] hover:bg-[#701B12] disabled:opacity-40 text-[#FAF9F6] text-xs font-semibold cursor-pointer"
+                >
+                  Save Encounter
+                </button>
+                <button
+                  type="button"
+                  onClick={resetDraft}
+                  className="px-3 py-1.5 rounded-sm bg-[#ECE8DF] hover:bg-[#D6D0C4] text-[#57534C] text-xs font-medium cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          ) : encounters.length === 0 ? (
+            <div className="text-center py-10 text-xs text-[#78736A]">
+              No saved encounters yet. Create one above or import an <code className="text-[#1C1B19]">encounters.json</code> file.
+            </div>
+          ) : (
+            encounters.map((enc) => {
+              const budget = calcEncounterBudget(enc, creaturesMap, hazardsMap);
+              return (
+                <div
+                  key={enc.id}
+                  className="rounded-sm border border-[#D6D0C4] bg-[#FAF9F6] p-3 space-y-2"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3 className="font-display text-base font-bold uppercase tracking-[0.025em] text-[#1C1B19] leading-tight">
+                        {enc.name}
+                      </h3>
+                      <div className="flex items-center gap-1.5 mt-1">
+                        <span
+                          className={`font-display text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-[2px] border tabular leading-none ${budget.badgeClass}`}
+                        >
+                          {budget.threat} &bull; {budget.xp} XP
+                        </span>
+                        <span className="text-[11px] text-[#78736A] tabular">
+                          Party Lvl {enc.partyLevel ?? 1}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onLoadEncounter(enc)}
+                        title="Keep PCs, swap enemies, roll initiative & pin statblocks"
+                        className="flex items-center gap-1 px-2.5 py-1 rounded-sm bg-[#8C2318] hover:bg-[#701B12] text-[#FAF9F6] text-xs font-semibold cursor-pointer"
+                      >
+                        <Play className="w-3 h-3 fill-current" /> Load
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteEncounter(enc.id)}
+                        title="Delete Encounter"
+                        className="p-1 text-[#9E988E] hover:text-[#8C2318] cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Roster summary */}
+                  <div className="text-xs text-[#2E2C28] flex flex-wrap gap-x-2.5 gap-y-1">
+                    {(enc.creatures || []).map((entry) => {
+                      const c = creaturesMap.get(entry.id);
+                      return (
+                        <span key={entry.id} className="tabular">
+                          <strong>{entry.count}×</strong> {c ? c.name : entry.id}
+                        </span>
+                      );
+                    })}
+                    {(enc.hazards || []).map((entry) => {
+                      const h = hazardsMap.get(entry.id);
+                      return (
+                        <span key={entry.id} className="text-[#6B4A10] tabular">
+                          <strong>{entry.count}×</strong> {h ? h.name : entry.id}
+                        </span>
+                      );
+                    })}
+                  </div>
+
+                  {enc.notes && (
+                    <p className="text-[11px] text-[#57534C] leading-snug pt-1.5 border-t border-[#E0DBD1]">
+                      {enc.notes}
+                    </p>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ============================================================================
+// 8. MAIN APPLICATION
+// ============================================================================
+
+export default function App() {
+  const [creatures, setCreatures] = useState(INITIAL_CREATURES);
+  const [hazards, setHazards] = useState(INITIAL_HAZARDS);
+  const [spells, setSpells] = useState(INITIAL_SPELLS);
+  const [feats, setFeats] = useState(INITIAL_FEATS);
+  const [equipment, setEquipment] = useState(INITIAL_EQUIPMENT);
+  const [tables, setTables] = useState(INITIAL_TABLES);
+  const [rules, setRules] = useState(INITIAL_RULES);
+  const [encounters, setEncounters] = useState(INITIAL_ENCOUNTERS);
+
+  // Initiative state
+  const [combatants, setCombatants] = useState(INITIAL_COMBATANTS);
+  const [round, setRound] = useState(1);
+  const [activeTurnId, setActiveTurnId] = useState(INITIAL_COMBATANTS[0].instanceId);
+  const [activeEncounter, setActiveEncounter] = useState(null);
+  const [addingPC, setAddingPC] = useState(false);
+  const [pcForm, setPcForm] = useState({ name: '', init: '', hp: '', ac: '' });
+
+  // Workspace pinned cards
+  const [pinned, setPinned] = useState([
+    { pinId: 'creature:goblin-pyro', type: 'creature', id: 'goblin-pyro' },
+    { pinId: 'equipment:item-healing-potion-minor', type: 'equipment', id: 'item-healing-potion-minor' },
+    { pinId: 'spell:spell-fireball', type: 'spell', id: 'spell-fireball' },
+    { pinId: 'table:table-dc-by-level', type: 'table', id: 'table-dc-by-level' },
+  ]);
+  const [highlightedId, setHighlightedId] = useState(null);
+  const [tablesMenuOpen, setTablesMenuOpen] = useState(false);
+  const tablesMenuRef = useRef(null);
+
+  // Modals & Tooltips
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [encountersOpen, setEncountersOpen] = useState(false);
+  const [tooltipStack, setTooltipStack] = useState([]);
+  const tooltipCloseTimer = useRef(null);
+  const [toast, setToast] = useState(null);
+
+  useEffect(() => {
+    const onDocClick = (e) => {
+      if (tablesMenuRef.current && !tablesMenuRef.current.contains(e.target)) {
+        setTablesMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, []);
+
+  const showToast = useCallback((msg) => {
+    setToast(msg);
+    setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 2400);
+  }, []);
+
+  // Fast O(1) lookup maps
+  const creaturesMap = useMemo(() => new Map(creatures.map((c) => [c.id, c])), [creatures]);
+  const hazardsMap = useMemo(() => new Map(hazards.map((h) => [h.id, h])), [hazards]);
+  const spellsMap = useMemo(() => new Map(spells.map((s) => [s.id, s])), [spells]);
+  const featsMap = useMemo(() => new Map(feats.map((f) => [f.id, f])), [feats]);
+  const equipmentMap = useMemo(() => new Map(equipment.map((eq) => [eq.id, eq])), [equipment]);
+  const tablesMap = useMemo(() => new Map(tables.map((t) => [t.id, t])), [tables]);
+
+  // Unified tooltip lookup map covering rules, conditions, traits, spells, feats, and equipment
+  const rulesMap = useMemo(() => {
+    const map = new Map();
+    for (const r of rules) {
+      map.set(r.name.toLowerCase(), r);
+      map.set(r.id.toLowerCase(), r);
+    }
+    for (const s of spells) {
+      map.set(s.name.toLowerCase(), s);
+      map.set(s.id.toLowerCase(), s);
+    }
+    for (const f of feats) {
+      map.set(f.name.toLowerCase(), f);
+      map.set(f.id.toLowerCase(), f);
+    }
+    for (const eq of equipment) {
+      map.set(eq.name.toLowerCase(), eq);
+      map.set(eq.id.toLowerCase(), eq);
+    }
+    return map;
+  }, [rules, spells, feats, equipment]);
+
+  // Global Ctrl+K shortcut
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  // Sorted combatants by initiative desc
+  const sortedCombatants = useMemo(
+    () => [...combatants].sort((a, b) => b.initiative - a.initiative),
+    [combatants]
+  );
+
+  // Pinning helpers
+  const pinItem = useCallback((type, record) => {
+    const pinId = `${type}:${record.id}`;
+    setPinned((prev) => {
+      if (prev.some((p) => p.pinId === pinId)) return prev;
+      return [{ pinId, type, id: record.id }, ...prev];
+    });
+    if (type === 'creature' || type === 'hazard') {
+      setHighlightedId(pinId);
+    }
+  }, []);
+
+  const unpinItem = (pinId) => {
+    setPinned((prev) => prev.filter((p) => p.pinId !== pinId));
+  };
+
+  const toggleTablePin = (table) => {
+    const pinId = `table:${table.id}`;
+    setPinned((prev) => {
+      if (prev.some((p) => p.pinId === pinId)) {
+        return prev.filter((p) => p.pinId !== pinId);
+      }
+      return [{ pinId, type: 'table', id: table.id }, ...prev];
+    });
+  };
+
+  const handlePinRule = useCallback(
+    (entry) => {
+      if (tooltipCloseTimer.current) clearTimeout(tooltipCloseTimer.current);
+      setTooltipStack([]);
+      if (entry.category === 'spell') pinItem('spell', entry);
+      else if (entry.category === 'feat') pinItem('feat', entry);
+      else if (entry.category === 'equipment') pinItem('equipment', entry);
+      else pinItem('rule', entry);
+    },
+    [pinItem]
+  );
+
+  // Initiative actions
+  const addCreatureToInitiative = useCallback(
+    (creature) => {
+      const existingCount = combatants.filter((c) => c.creatureId === creature.id).length;
+      const rolledInit = rollD20(creature.perception.mod);
+      const newEntry = {
+        instanceId: `npc-${Date.now()}-${Math.random()}`,
+        creatureId: creature.id,
+        name: existingCount > 0 ? `${creature.name} #${existingCount + 1}` : creature.name,
+        isPC: false,
+        initiative: rolledInit,
+        hp: creature.defenses.hp,
+        maxHp: creature.defenses.hp,
+        tempHp: 0,
+        ac: creature.defenses.ac,
+        conditions: [],
+      };
+      setCombatants((prev) => [...prev, newEntry]);
+      pinItem('creature', creature);
+      showToast(`Added ${newEntry.name} (Init ${rolledInit})`);
+    },
+    [combatants, pinItem, showToast]
+  );
+
+  const addHazardToInitiative = useCallback(
+    (hazard) => {
+      const existingCount = combatants.filter((c) => c.hazardId === hazard.id).length;
+      const rolledInit = rollD20(hazard.stealth?.mod ?? 0);
+      const maxHp = hazard.defenses?.hp ?? 1;
+      const newEntry = {
+        instanceId: `haz-${Date.now()}-${Math.random()}`,
+        hazardId: hazard.id,
+        name: existingCount > 0 ? `${hazard.name} #${existingCount + 1}` : hazard.name,
+        isPC: false,
+        isHazard: true,
+        initiative: rolledInit,
+        hp: maxHp,
+        maxHp,
+        tempHp: 0,
+        ac: hazard.defenses?.ac ?? 10,
+        hardness: hazard.defenses?.hardness,
+        conditions: [],
+      };
+      setCombatants((prev) => [...prev, newEntry]);
+      pinItem('hazard', hazard);
+      showToast(`Added ${newEntry.name} (Stealth Init ${rolledInit})`);
+    },
+    [combatants, pinItem, showToast]
+  );
+
+  const handleAddPC = (e) => {
+    e.preventDefault();
+    if (!pcForm.name.trim()) return;
+    const hp = Math.max(1, parseInt(pcForm.hp, 10) || 20);
+    const newPC = {
+      instanceId: `pc-${Date.now()}`,
+      name: pcForm.name.trim(),
+      isPC: true,
+      initiative: parseInt(pcForm.init, 10) || 10,
+      hp,
+      maxHp: hp,
+      tempHp: 0,
+      ac: parseInt(pcForm.ac, 10) || 16,
+      conditions: [],
+    };
+    setCombatants((prev) => [...prev, newPC]);
+    setPcForm({ name: '', init: '', hp: '', ac: '' });
+    setAddingPC(false);
+  };
+
+  const updateCombatant = (instanceId, patch) => {
+    setCombatants((prev) =>
+      prev.map((c) => (c.instanceId === instanceId ? { ...c, ...patch } : c))
+    );
+  };
+
+  const removeCombatant = (instanceId) => {
+    setCombatants((prev) => prev.filter((c) => c.instanceId !== instanceId));
+  };
+
+  // Advance turn & tick down round timers / auto-reduce Frightened at end of turn
+  const nextTurn = () => {
+    if (sortedCombatants.length === 0) return;
+    const currentIdx = sortedCombatants.findIndex((c) => c.instanceId === activeTurnId);
+    const current = sortedCombatants[currentIdx];
+
+    if (current) {
+      const updatedConditions = current.conditions
+        .map((cond) => {
+          if (cond.name.toLowerCase() === 'frightened' && cond.value) {
+            const nextVal = cond.value - 1;
+            return nextVal <= 0 ? null : { ...cond, value: nextVal };
+          }
+          if (cond.rounds !== null) {
+            const nextRounds = cond.rounds - 1;
+            return nextRounds <= 0 ? null : { ...cond, rounds: nextRounds };
+          }
+          return cond;
+        })
+        .filter(Boolean);
+
+      updateCombatant(current.instanceId, { conditions: updatedConditions });
+    }
+
+    const nextIdx = (currentIdx + 1) % sortedCombatants.length;
+    if (nextIdx === 0 && currentIdx !== -1) {
+      setRound((r) => r + 1);
+    }
+
+    const nextActor = sortedCombatants[nextIdx];
+    setActiveTurnId(nextActor.instanceId);
+    if (nextActor.creatureId) {
+      setHighlightedId(`creature:${nextActor.creatureId}`);
+      const creature = creaturesMap.get(nextActor.creatureId);
+      if (creature) pinItem('creature', creature);
+    } else if (nextActor.hazardId) {
+      setHighlightedId(`hazard:${nextActor.hazardId}`);
+      const hazard = hazardsMap.get(nextActor.hazardId);
+      if (hazard) pinItem('hazard', hazard);
+    } else {
+      setHighlightedId(null);
+    }
+  };
+
+  const handleSelectCombatantCreature = (creatureId) => {
+    const creature = creaturesMap.get(creatureId);
+    if (creature) {
+      pinItem('creature', creature);
+      setHighlightedId(`creature:${creatureId}`);
+    }
+  };
+
+  const handleSelectCombatantHazard = (hazardId) => {
+    const hazard = hazardsMap.get(hazardId);
+    if (hazard) {
+      pinItem('hazard', hazard);
+      setHighlightedId(`hazard:${hazardId}`);
+    }
+  };
+
+  const handleImportData = (targetType, records) => {
+    const mergeById = (prev) => {
+      const map = new Map(prev.map((item) => [item.id, item]));
+      records.forEach((r) => r.id && map.set(r.id, r));
+      return Array.from(map.values());
+    };
+    if (targetType === 'creatures') setCreatures(mergeById);
+    else if (targetType === 'hazards') setHazards(mergeById);
+    else if (targetType === 'spells') setSpells(mergeById);
+    else if (targetType === 'feats') setFeats(mergeById);
+    else if (targetType === 'equipment') setEquipment(mergeById);
+    else if (targetType === 'tables') setTables(mergeById);
+    else if (targetType === 'encounters') setEncounters(mergeById);
+    else setRules(mergeById);
+  };
+
+  // Encounter Load / Save / Delete / Export
+  const handleLoadEncounter = (enc) => {
+    const keptPCs = combatants.filter((c) => c.isPC);
+    const spawned = [];
+    const pinsToAdd = [];
+
+    for (const entry of enc.creatures || []) {
+      const creature = creaturesMap.get(entry.id);
+      if (!creature) continue;
+      pinsToAdd.push({ pinId: `creature:${creature.id}`, type: 'creature', id: creature.id });
+      const count = Math.max(1, entry.count || 1);
+      for (let i = 0; i < count; i++) {
+        spawned.push({
+          instanceId: `npc-${Date.now()}-${Math.random()}-${i}`,
+          creatureId: creature.id,
+          name: count > 1 ? `${creature.name} #${i + 1}` : creature.name,
+          isPC: false,
+          initiative: rollD20(creature.perception.mod),
+          hp: creature.defenses.hp,
+          maxHp: creature.defenses.hp,
+          tempHp: 0,
+          ac: creature.defenses.ac,
+          conditions: [],
+        });
+      }
+    }
+
+    for (const entry of enc.hazards || []) {
+      const hazard = hazardsMap.get(entry.id);
+      if (!hazard) continue;
+      pinsToAdd.push({ pinId: `hazard:${hazard.id}`, type: 'hazard', id: hazard.id });
+      if (hazard.complexity === 'complex') {
+        const count = Math.max(1, entry.count || 1);
+        const maxHp = hazard.defenses?.hp ?? 1;
+        for (let i = 0; i < count; i++) {
+          spawned.push({
+            instanceId: `haz-${Date.now()}-${Math.random()}-${i}`,
+            hazardId: hazard.id,
+            name: count > 1 ? `${hazard.name} #${i + 1}` : hazard.name,
+            isPC: false,
+            isHazard: true,
+            initiative: rollD20(hazard.stealth?.mod ?? 0),
+            hp: maxHp,
+            maxHp,
+            tempHp: 0,
+            ac: hazard.defenses?.ac ?? 10,
+            hardness: hazard.defenses?.hardness,
+            conditions: [],
+          });
+        }
+      }
+    }
+
+    const combined = [...keptPCs, ...spawned];
+    const sorted = [...combined].sort((a, b) => b.initiative - a.initiative);
+
+    setCombatants(combined);
+    setRound(1);
+    setActiveTurnId(sorted[0]?.instanceId ?? null);
+    setActiveEncounter(enc);
+
+    // Pin encounter statblocks & hazards while keeping existing GM tables pinned
+    setPinned((prev) => {
+      const keptTables = prev.filter((p) => p.type === 'table');
+      const seen = new Set(pinsToAdd.map((p) => p.pinId));
+      return [...pinsToAdd, ...keptTables.filter((t) => !seen.has(t.pinId))];
+    });
+
+    setHighlightedId(pinsToAdd[0]?.pinId ?? null);
+    setEncountersOpen(false);
+    showToast(`Loaded "${enc.name}" (${spawned.length} added to initiative)`);
+  };
+
+  const handleSaveEncounter = (enc) => {
+    setEncounters((prev) => [enc, ...prev]);
+    showToast(`Saved encounter "${enc.name}"`);
+  };
+
+  const handleDeleteEncounter = (encId) => {
+    setEncounters((prev) => prev.filter((e) => e.id !== encId));
+    if (activeEncounter?.id === encId) setActiveEncounter(null);
+  };
+
+  const handleExportEncounters = () => {
+    const blob = new Blob([JSON.stringify(encounters, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'encounters.json';
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Exported encounters.json');
+  };
+
+  // Stacked inline popup handlers
+  const cancelTooltipClose = useCallback(() => {
+    if (tooltipCloseTimer.current) {
+      clearTimeout(tooltipCloseTimer.current);
+      tooltipCloseTimer.current = null;
+    }
+  }, []);
+
+  const handleHoverRule = useCallback(
+    (rule, e, depth = 0) => {
+      cancelTooltipClose();
+      const rect = e.currentTarget.getBoundingClientRect();
+      setTooltipStack((prev) => {
+        const base = prev.slice(0, depth);
+        if (base.some((item) => item.rule.id === rule.id)) {
+          return base;
+        }
+        return [...base, { rule, rect }];
+      });
+    },
+    [cancelTooltipClose]
+  );
+
+  const handleLeaveRule = useCallback(() => {
+    cancelTooltipClose();
+    tooltipCloseTimer.current = setTimeout(() => {
+      setTooltipStack([]);
+    }, 240);
+  }, [cancelTooltipClose]);
+
+  return (
+    <div className="h-screen w-screen overflow-hidden bg-[#F6F4EE] text-[#1C1B19] flex flex-col font-body">
+      {/* Pathfinder Print-Reference Typography: Barlow Condensed (Headers) + Source Sans 3 (Body & Tabular Stats) */}
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Source+Sans+3:ital,wght@0,400;0,600;0,700;1,400&display=swap');
+        .font-display { font-family: 'Barlow Condensed', 'Arial Narrow', sans-serif; }
+        .font-body { font-family: 'Source Sans 3', system-ui, -apple-system, sans-serif; }
+        .tabular { font-variant-numeric: tabular-nums; }
+      `}</style>
+
+      {/* Top Architectural Header Bar */}
+      <header className="h-12 shrink-0 border-b border-[#D6D0C4] bg-[#FFFFFF] px-4 flex items-center justify-between gap-4">
+        <div className="flex items-baseline gap-2 shrink-0">
+          <h1 className="font-display text-xl font-bold uppercase tracking-[0.04em] text-[#1C1B19]">
+            PF2e GM Screen
+          </h1>
+          <span className="font-display text-xs uppercase tracking-[0.06em] text-[#8C2318] font-bold">
+            Remaster
+          </span>
+        </div>
+
+        {/* Global Search Trigger */}
+        <button
+          type="button"
+          onClick={() => setSearchOpen(true)}
+          className="flex-1 max-w-md flex items-center justify-between gap-3 px-3 py-1.5 rounded-sm bg-[#F6F4EE] hover:bg-[#EFECE4] border border-[#D6D0C4] text-[#57534C] text-xs transition-colors cursor-pointer"
+        >
+          <span className="flex items-center gap-2 truncate">
+            <Search className="w-3.5 h-3.5 text-[#78736A]" />
+            <span>Search creatures, spells, feats, items, hazards...</span>
+          </span>
+          <kbd className="text-[10px] font-semibold px-1.5 py-0.5 rounded-[2px] bg-[#FFFFFF] text-[#57534C] border border-[#D6D0C4] shrink-0">
+            Ctrl K
+          </kbd>
+        </button>
+
+        {/* Right Controls */}
+        <div className="flex items-center gap-3 shrink-0">
+          <span className="hidden xl:inline tabular text-xs text-[#78736A]">
+            {creatures.length} creatures &middot; {hazards.length} hazards &middot; {spells.length} spells &middot; {equipment.length} items &middot; {rules.length} rules
+          </span>
+          <button
+            type="button"
+            onClick={() => setImportOpen(true)}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm bg-[#FFFFFF] hover:bg-[#F6F4EE] border border-[#D6D0C4] text-xs font-medium text-[#1C1B19] transition-colors cursor-pointer"
+          >
+            <Upload className="w-3.5 h-3.5 text-[#8C2318]" />
+            <span className="hidden sm:inline">Import JSON</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Full-Bleed Split Workspace */}
+      <main className="flex-1 flex flex-col lg:flex-row overflow-hidden">
+        {/* LEFT PANE: Docked Initiative Tracker */}
+        <aside className="w-full lg:w-[350px] xl:w-[380px] shrink-0 border-b lg:border-b-0 lg:border-r border-[#D6D0C4] bg-[#FFFFFF] flex flex-col max-h-[42vh] lg:max-h-none">
+          {/* Tracker Control Header */}
+          <div className="px-3.5 py-2.5 border-b border-[#D6D0C4] bg-[#FAF9F6] flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="font-display text-sm font-bold uppercase tracking-[0.05em] text-[#1C1B19] tabular">
+                Round {round}
+              </span>
+              <button
+                type="button"
+                onClick={() => setRound(1)}
+                title="Reset Round Counter"
+                className="p-1 text-[#78736A] hover:text-[#1C1B19] cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setEncountersOpen(true)}
+                title="Open Saved Encounters"
+                className="flex items-center gap-1 px-2 py-1 rounded-sm bg-[#FFFFFF] hover:bg-[#F6F4EE] text-[#1C1B19] text-xs font-medium border border-[#D6D0C4] transition-colors cursor-pointer"
+              >
+                <FolderOpen className="w-3.5 h-3.5 text-[#8C2318]" />
+                <span className="hidden sm:inline">Encounters</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setAddingPC((v) => !v)}
+                className="flex items-center gap-1 px-2 py-1 rounded-sm bg-[#FFFFFF] hover:bg-[#EFF6F3] text-[#2B5B4C] text-xs font-medium border border-[#D6D0C4] hover:border-[#2B5B4C]/40 transition-colors cursor-pointer"
+              >
+                <UserPlus className="w-3.5 h-3.5" /> PC
+              </button>
+              <button
+                type="button"
+                onClick={nextTurn}
+                className="flex items-center gap-1 px-3 py-1 rounded-sm bg-[#8C2318] hover:bg-[#701B12] text-[#FAF9F6] text-xs font-semibold transition-colors cursor-pointer"
+              >
+                Next Turn <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Active Encounter Tactics Strip (Only visible when an encounter is loaded) */}
+          {activeEncounter && (
+            <div className="px-3.5 py-2 bg-[#FAF4E6]/75 border-b border-[#E0DBD1] text-xs flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-display font-bold uppercase tracking-[0.04em] text-[#6B4A10] leading-tight">
+                  {activeEncounter.name}
+                </div>
+                {activeEncounter.notes && (
+                  <p className="text-[11px] text-[#57534C] leading-snug mt-0.5">
+                    {activeEncounter.notes}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveEncounter(null)}
+                title="Dismiss encounter banner"
+                className="text-[#8A6118] hover:text-[#1C1B19] p-0.5 cursor-pointer shrink-0"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          )}
+
+          {/* Inline Add PC Drawer */}
+          {addingPC && (
+            <form
+              onSubmit={handleAddPC}
+              className="px-3.5 py-2.5 bg-[#F6F4EE] border-b border-[#D6D0C4] grid grid-cols-4 gap-1.5 items-center text-xs"
+            >
+              <input
+                type="text"
+                required
+                aria-label="PC Name"
+                placeholder="PC Name"
+                value={pcForm.name}
+                onChange={(e) => setPcForm({ ...pcForm, name: e.target.value })}
+                className="col-span-4 w-full px-2 py-1.5 rounded-sm bg-[#FFFFFF] border border-[#D6D0C4] text-[#1C1B19] placeholder:text-[#9E988E] focus:outline-none focus:border-[#1C1B19]"
+              />
+              <input
+                type="number"
+                aria-label="Init"
+                placeholder="Init"
+                value={pcForm.init}
+                onChange={(e) => setPcForm({ ...pcForm, init: e.target.value })}
+                className="w-full tabular px-2 py-1 rounded-sm bg-[#FFFFFF] border border-[#D6D0C4] text-[#1C1B19] placeholder:text-[#9E988E] focus:outline-none focus:border-[#1C1B19]"
+              />
+              <input
+                type="number"
+                aria-label="HP"
+                placeholder="HP"
+                value={pcForm.hp}
+                onChange={(e) => setPcForm({ ...pcForm, hp: e.target.value })}
+                className="w-full tabular px-2 py-1 rounded-sm bg-[#FFFFFF] border border-[#D6D0C4] text-[#1C1B19] placeholder:text-[#9E988E] focus:outline-none focus:border-[#1C1B19]"
+              />
+              <input
+                type="number"
+                aria-label="AC"
+                placeholder="AC"
+                value={pcForm.ac}
+                onChange={(e) => setPcForm({ ...pcForm, ac: e.target.value })}
+                className="w-full tabular px-2 py-1 rounded-sm bg-[#FFFFFF] border border-[#D6D0C4] text-[#1C1B19] placeholder:text-[#9E988E] focus:outline-none focus:border-[#1C1B19]"
+              />
+              <button
+                type="submit"
+                className="h-[26px] rounded-sm bg-[#2B5B4C] hover:bg-[#21473B] text-[#FAF9F6] font-semibold cursor-pointer"
+              >
+                Add
+              </button>
+            </form>
+          )}
+
+          {/* Ledger Combatant List */}
+          <div className="flex-1 overflow-y-auto">
+            {sortedCombatants.length === 0 ? (
+              <div className="text-center py-10 px-4 text-xs text-[#78736A]">
+                No combatants in initiative. Press{' '}
+                <strong className="text-[#1C1B19]">Ctrl+K</strong> to search creatures or add a PC.
+              </div>
+            ) : (
+              sortedCombatants.map((c) => (
+                <CombatantRow
+                  key={c.instanceId}
+                  combatant={c}
+                  isActive={c.instanceId === activeTurnId}
+                  onSelectCreature={handleSelectCombatantCreature}
+                  onSelectHazard={handleSelectCombatantHazard}
+                  onUpdate={updateCombatant}
+                  onRemove={removeCombatant}
+                  rulesMap={rulesMap}
+                  onHoverRule={handleHoverRule}
+                  onLeaveRule={handleLeaveRule}
+                  onPinRule={handlePinRule}
+                />
+              ))
+            )}
+          </div>
+        </aside>
+
+        {/* RIGHT PANE: Pinned Statblocks & Reference Workspace */}
+        <section className="flex-1 overflow-y-auto bg-[#F6F4EE] p-4 lg:p-6">
+          <div className="flex items-center justify-between mb-4 pb-2 border-b border-[#D6D0C4] gap-2">
+            <div className="flex items-center gap-2 text-xs text-[#57534C]">
+              <BookOpen className="w-3.5 h-3.5 text-[#8C2318]" />
+              <span className="font-display text-sm font-bold uppercase tracking-[0.06em] text-[#1C1B19]">
+                Active Reference Desk
+              </span>
+              <span className="tabular text-[#78736A]">({pinned.length})</span>
+            </div>
+
+            <div className="flex items-center gap-3">
+              {/* 1-Click GM Tables Quick-Menu */}
+              <div className="relative" ref={tablesMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setTablesMenuOpen((v) => !v)}
+                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-[#FFFFFF] hover:bg-[#FAF9F6] border border-[#D6D0C4] text-xs font-medium text-[#1C1B19] transition-colors cursor-pointer"
+                >
+                  <Table2 className="w-3.5 h-3.5 text-[#273E63]" />
+                  <span>GM Tables</span>
+                  <ChevronDown className="w-3 h-3 text-[#78736A]" />
+                </button>
+
+                {tablesMenuOpen && (
+                  <div className="absolute right-0 mt-1.5 w-64 rounded-sm border border-[#1C1B19]/20 bg-[#FFFFFF] shadow-[0_10px_28px_rgba(28,27,25,0.14)] z-30 py-1">
+                    <div className="px-3 py-1.5 border-b border-[#ECE8DF] text-[10px] font-bold uppercase tracking-wider text-[#78736A]">
+                      Quick-Pin GM Screen Tables
+                    </div>
+                    {tables.map((t) => {
+                      const isPinned = pinned.some((p) => p.pinId === `table:${t.id}`);
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => toggleTablePin(t)}
+                          className="w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 hover:bg-[#F6F4EE] transition-colors cursor-pointer"
+                        >
+                          <span className={isPinned ? 'font-semibold text-[#1C1B19]' : 'text-[#57534C]'}>
+                            {t.name}
+                          </span>
+                          {isPinned && <Check className="w-3.5 h-3.5 text-[#2B5B4C] shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setSearchOpen(true)}
+                className="flex items-center gap-1 text-xs font-medium text-[#8C2318] hover:text-[#701B12] cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" /> Pin Reference
+              </button>
+            </div>
+          </div>
+
+          {pinned.length === 0 ? (
+            <div className="h-64 rounded-sm border border-dashed border-[#D6D0C4] bg-[#FAF9F6] flex flex-col items-center justify-center text-center p-6">
+              <p className="font-display text-lg font-bold uppercase tracking-[0.03em] text-[#1C1B19] mb-1">
+                Your reference desk is clear
+              </p>
+              <p className="text-xs text-[#78736A] mb-4">
+                Press <kbd className="font-semibold px-1.5 py-0.5 rounded-[2px] bg-[#FFFFFF] border border-[#D6D0C4] text-[#1C1B19]">Ctrl+K</kbd> to pin statblocks, spells, feats, items, hazards, or GM tables.
+              </p>
+              <button
+                type="button"
+                onClick={() => setSearchOpen(true)}
+                className="px-3.5 py-1.5 rounded-sm bg-[#1C1B19] hover:bg-[#3A3834] text-[#FAF9F6] text-xs font-medium cursor-pointer"
+              >
+                Open Search
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
+              {pinned.map((item) => {
+                if (item.type === 'creature') {
+                  const creature = creaturesMap.get(item.id);
+                  if (!creature) return null;
+                  return (
+                    <CreatureCard
+                      key={item.pinId}
+                      creature={creature}
+                      isHighlighted={highlightedId === item.pinId}
+                      onUnpin={() => unpinItem(item.pinId)}
+                      onAddToInitiative={addCreatureToInitiative}
+                      rulesMap={rulesMap}
+                      onHoverRule={handleHoverRule}
+                      onLeaveRule={handleLeaveRule}
+                      onPinRule={handlePinRule}
+                    />
+                  );
+                }
+
+                if (item.type === 'hazard') {
+                  const hazard = hazardsMap.get(item.id);
+                  if (!hazard) return null;
+                  return (
+                    <HazardCard
+                      key={item.pinId}
+                      hazard={hazard}
+                      isHighlighted={highlightedId === item.pinId}
+                      onUnpin={() => unpinItem(item.pinId)}
+                      onAddToInitiative={addHazardToInitiative}
+                      rulesMap={rulesMap}
+                      onHoverRule={handleHoverRule}
+                      onLeaveRule={handleLeaveRule}
+                      onPinRule={handlePinRule}
+                    />
+                  );
+                }
+
+                if (item.type === 'spell') {
+                  const spell = spellsMap.get(item.id);
+                  if (!spell) return null;
+                  return (
+                    <SpellCard
+                      key={item.pinId}
+                      spell={spell}
+                      onUnpin={() => unpinItem(item.pinId)}
+                      rulesMap={rulesMap}
+                      onHoverRule={handleHoverRule}
+                      onLeaveRule={handleLeaveRule}
+                      onPinRule={handlePinRule}
+                    />
+                  );
+                }
+
+                if (item.type === 'feat') {
+                  const feat = featsMap.get(item.id);
+                  if (!feat) return null;
+                  return (
+                    <FeatCard
+                      key={item.pinId}
+                      feat={feat}
+                      onUnpin={() => unpinItem(item.pinId)}
+                      rulesMap={rulesMap}
+                      onHoverRule={handleHoverRule}
+                      onLeaveRule={handleLeaveRule}
+                      onPinRule={handlePinRule}
+                    />
+                  );
+                }
+
+                if (item.type === 'equipment') {
+                  const eq = equipmentMap.get(item.id);
+                  if (!eq) return null;
+                  return (
+                    <EquipmentCard
+                      key={item.pinId}
+                      item={eq}
+                      onUnpin={() => unpinItem(item.pinId)}
+                      rulesMap={rulesMap}
+                      onHoverRule={handleHoverRule}
+                      onLeaveRule={handleLeaveRule}
+                      onPinRule={handlePinRule}
+                    />
+                  );
+                }
+
+                if (item.type === 'table') {
+                  const table = tablesMap.get(item.id);
+                  if (!table) return null;
+                  return (
+                    <TableCard
+                      key={item.pinId}
+                      table={table}
+                      onUnpin={() => unpinItem(item.pinId)}
+                      rulesMap={rulesMap}
+                      onHoverRule={handleHoverRule}
+                      onLeaveRule={handleLeaveRule}
+                      onPinRule={handlePinRule}
+                    />
+                  );
+                }
+
+                const rule = rules.find((r) => r.id === item.id);
+                if (!rule) return null;
+                return (
+                  <RuleCard
+                    key={item.pinId}
+                    rule={rule}
+                    onUnpin={() => unpinItem(item.pinId)}
+                    rulesMap={rulesMap}
+                    onHoverRule={handleHoverRule}
+                    onLeaveRule={handleLeaveRule}
+                    onPinRule={handlePinRule}
+                  />
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </main>
+
+      {/* Modals & Stacked Inline Rule Popups */}
+      <SearchModal
+        isOpen={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        creatures={creatures}
+        hazards={hazards}
+        spells={spells}
+        feats={feats}
+        equipment={equipment}
+        tables={tables}
+        rules={rules}
+        onPinItem={pinItem}
+        onAddCreatureToInit={addCreatureToInitiative}
+        onAddHazardToInit={addHazardToInitiative}
+      />
+
+      <ImportModal
+        isOpen={importOpen}
+        onClose={() => setImportOpen(false)}
+        onImportData={handleImportData}
+      />
+
+      <EncountersDrawer
+        isOpen={encountersOpen}
+        onClose={() => setEncountersOpen(false)}
+        encounters={encounters}
+        creatures={creatures}
+        hazards={hazards}
+        creaturesMap={creaturesMap}
+        hazardsMap={hazardsMap}
+        combatants={combatants}
+        onLoadEncounter={handleLoadEncounter}
+        onSaveEncounter={handleSaveEncounter}
+        onDeleteEncounter={handleDeleteEncounter}
+        onExportEncounters={handleExportEncounters}
+      />
+
+      <TooltipStackPortal
+        tooltipStack={tooltipStack}
+        rulesMap={rulesMap}
+        onHoverRule={handleHoverRule}
+        onLeaveRule={handleLeaveRule}
+        onCancelClose={cancelTooltipClose}
+        onPinRule={handlePinRule}
+      />
+
+      {/* Editorial Toast Notification */}
+      {toast && (
+        <div className="fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-sm bg-[#1C1B19] text-[#FAF9F6] text-xs font-medium shadow-[0_6px_20px_rgba(28,27,25,0.2)]">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}

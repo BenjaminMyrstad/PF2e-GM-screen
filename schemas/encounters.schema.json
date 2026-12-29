@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pf2e-gm-screen.local/schemas/encounters.schema.json",
+  "title": "PF2e Encounters Dataset",
+  "description": "Array of Pathfinder 2e Remaster Adventure Path or campaign encounters for import into PF2e Digital GM Screen (encounters.json).",
+  "type": "array",
+  "items": {
+    "$ref": "#/$defs/Encounter"
+  },
+  "$defs": {
+    "EncounterParticipant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "count"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "description": "Must match an existing Creature.id or Hazard.id."
+        },
+        "count": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "Encounter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "partyLevel", "notes", "creatures", "hazards"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "description": "Unique kebab-case slug, e.g. 'enc-a1-goblin-ambush'."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "examples": ["A1. Roadside Goblin Ambush"]
+        },
+        "partyLevel": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "description": "Target party level used to calculate PF2e Remaster GM Core XP budget."
+        },
+        "partySize": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "default": 4,
+          "description": "Optional party size (defaults to 4 PCs) for GM Core encounter budget scaling."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Terrain, cover, ambush triggers, tactics, and treasure notes."
+        },
+        "creatures": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/EncounterParticipant" }
+        },
+        "hazards": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/EncounterParticipant" }
+        }
+      }
+    }
+  }
+}

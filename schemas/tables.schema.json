@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pf2e-gm-screen.local/schemas/tables.schema.json",
+  "title": "PF2e GM Reference Tables Dataset",
+  "description": "Array of normalized Pathfinder 2e Remaster structured reference tables for import into PF2e Digital GM Screen (tables.json).",
+  "type": "array",
+  "items": {
+    "$ref": "#/$defs/TableEntry"
+  },
+  "$defs": {
+    "TableEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "category", "tags", "summary", "sections", "source"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "description": "Unique kebab-case slug, e.g. 'table-dc-by-level'."
+        },
+        "name": { "type": "string", "minLength": 1 },
+        "category": { "const": "table" },
+        "tags": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Search keywords, e.g. ['dc', 'level', 'gm-screen']."
+        },
+        "summary": { "type": "string", "minLength": 1 },
+        "sections": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["headers", "rows"],
+            "properties": {
+              "title": { "type": "string" },
+              "headers": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": "string" }
+              },
+              "rows": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "Cell text; supports [[...]] inline tooltip links."
+                  }
+                }
+              },
+              "footnotes": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "description": "Footnote text; supports [[...]] inline tooltip links."
+                }
+              }
+            }
+          }
+        },
+        "source": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

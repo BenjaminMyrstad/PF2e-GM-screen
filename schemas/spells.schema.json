@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pf2e-gm-screen.local/schemas/spells.schema.json",
+  "title": "PF2e Spells Dataset",
+  "description": "Array of normalized Pathfinder 2e Remaster spells, cantrips, and focus spells for import into PF2e Digital GM Screen (spells.json).",
+  "type": "array",
+  "items": {
+    "$ref": "#/$defs/Spell"
+  },
+  "$defs": {
+    "Spell": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "category",
+        "rank",
+        "traditions",
+        "cast",
+        "traits",
+        "summary",
+        "description",
+        "source"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "description": "Unique kebab-case slug, e.g. 'spell-fireball'."
+        },
+        "name": { "type": "string", "minLength": 1 },
+        "category": { "const": "spell" },
+        "rank": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10,
+          "description": "0 for cantrips, 1–10 for ranked spells."
+        },
+        "isFocus": { "type": "boolean" },
+        "traditions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["arcane", "divine", "occult", "primal"]
+          }
+        },
+        "cast": {
+          "oneOf": [
+            { "type": "integer", "enum": [1, 2, 3] },
+            { "type": "string", "minLength": 1 }
+          ],
+          "description": "1, 2, 3, 'reaction', 'free', or descriptive duration like '1 to 3 actions' or '1 minute'."
+        },
+        "traits": { "type": "array", "items": { "type": "string" } },
+        "range": { "type": "string" },
+        "area": { "type": "string" },
+        "targets": { "type": "string" },
+        "defense": { "type": "string", "examples": ["basic Reflex", "Will", "AC"] },
+        "duration": { "type": "string" },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "description": "1-sentence tactical summary for search results and collapsed tooltips."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Full verbatim spell text; supports [[...]] links and \\n\\n paragraph breaks."
+        },
+        "heightened": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["interval", "text"],
+            "properties": {
+              "interval": { "type": "string", "minLength": 1, "examples": ["+1", "3rd", "5th"] },
+              "text": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "source": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

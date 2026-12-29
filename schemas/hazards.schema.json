@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pf2e-gm-screen.local/schemas/hazards.schema.json",
+  "title": "PF2e Hazards Dataset",
+  "description": "Array of normalized Pathfinder 2e Remaster simple and complex hazards/traps for import into PF2e Digital GM Screen (hazards.json).",
+  "type": "array",
+  "items": {
+    "$ref": "#/$defs/Hazard"
+  },
+  "$defs": {
+    "Rarity": {
+      "type": "string",
+      "enum": ["common", "uncommon", "rare", "unique"]
+    },
+    "Strike": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type", "bonus", "traits", "damage"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "type": { "type": "string", "enum": ["melee", "ranged"] },
+        "bonus": { "type": "integer" },
+        "traits": { "type": "array", "items": { "type": "string" } },
+        "damage": { "type": "string", "minLength": 1 }
+      }
+    },
+    "Ability": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "actionType", "traits", "description"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "actionType": { "type": "string", "enum": ["action", "reaction", "free", "passive"] },
+        "actions": { "type": "integer", "enum": [1, 2, 3] },
+        "traits": { "type": "array", "items": { "type": "string" } },
+        "description": { "type": "string", "minLength": 1 }
+      }
+    },
+    "Hazard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "level",
+        "complexity",
+        "traits",
+        "rarity",
+        "source",
+        "stealth",
+        "description",
+        "disable",
+        "strikes",
+        "abilities"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "description": "Unique kebab-case slug, e.g. 'spinning-blade-pillar'."
+        },
+        "name": { "type": "string", "minLength": 1 },
+        "level": { "type": "integer", "minimum": -1, "maximum": 30 },
+        "complexity": { "type": "string", "enum": ["simple", "complex"] },
+        "traits": { "type": "array", "items": { "type": "string" } },
+        "rarity": { "$ref": "#/$defs/Rarity" },
+        "source": { "type": "string", "minLength": 1 },
+        "stealth": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "dc": { "type": "integer", "description": "Stealth DC for simple hazards (or spot DC)." },
+            "mod": { "type": "integer", "description": "Stealth initiative modifier for complex hazards." },
+            "minProficiency": { "type": "string", "examples": ["trained", "expert", "master", "legendary"] },
+            "details": { "type": "string" }
+          }
+        },
+        "description": { "type": "string", "minLength": 1 },
+        "disable": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "defenses": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ac": { "type": "integer" },
+            "hardness": { "type": "integer", "minimum": 0 },
+            "hp": { "type": "integer", "minimum": 1 },
+            "bt": { "type": "integer", "minimum": 0, "description": "Broken Threshold." },
+            "fort": { "type": "integer" },
+            "ref": { "type": "integer" },
+            "immunities": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "strikes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Strike" }
+        },
+        "abilities": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Ability" }
+        },
+        "routine": {
+          "type": "string",
+          "description": "Complex hazards only; supports [[...]] inline links."
+        },
+        "reset": { "type": "string" }
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "PF2e Digital GM Screen",
+  "description": "Offline-first Pathfinder 2e Remaster Digital GM Screen with initiative tracking, pinned reference cards, stacked inline rule tooltips, IndexedDB persistence, and MiniSearch command palette.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
