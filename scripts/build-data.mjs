@@ -1,24 +1,61 @@
 #!/usr/bin/env node
 /**
  * Builds normalized PF2e JSON packs into public/data/ from:
- *   1. A local clone of foundryvtt/pf2e/packs (pass --pf2e-dir=/path/to/pf2e/packs)
+ *   1. A local checkout of foundryvtt/pf2e/packs/pf2e (pass --pf2e-dir=/path/to/pf2e/packs/pf2e)
  *   2. Custom PDF-extracted overrides in ./data/custom/*.json
  *
+ * Reads pack folder selections from ./foundry-packs.json when present.
+ *
  * Usage:
- *   node scripts/build-data.mjs --pf2e-dir=../pf2e/packs
+ *   node scripts/build-data.mjs --pf2e-dir=.cache/foundry-pf2e/packs/pf2e
  *   node scripts/build-data.mjs --custom-only
  */
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const args = process.argv.slice(2);
 const pf2eArg = args.find((a) => a.startsWith('--pf2e-dir='));
-const pf2ePacksDir = pf2eArg ? path.resolve(pf2eArg.split('=')[1]) : null;
+const refArg = args.find((a) => a.startsWith('--ref='));
+const pretty = args.includes('--pretty');
+
+const configPath = path.resolve('foundry-packs.json');
+const config = fs.existsSync(configPath)
+  ? JSON.parse(fs.readFileSync(configPath, 'utf8'))
+  : {
+      ref: 'v14-dev',
+      packsBase: 'packs/pf2e',
+      packs: {
+        creatures: ['pathfinder-monster-core', 'pathfinder-monster-core-2', 'agents-of-edgewatch-bestiary'],
+        hazards: ['hazards'],
+        spells: ['spells'],
+        feats: ['feats'],
+        equipment: ['equipment'],
+        conditions: ['conditions'],
+        actions: ['actions'],
+      },
+    };
+
+let pf2ePacksDir = pf2eArg ? path.resolve(pf2eArg.split('=').slice(1).join('=')) : null;
+// Automatically descend into packs/pf2e if the user passed repo root or packs/
+if (pf2ePacksDir) {
+  const nestedPf2e = path.join(pf2ePacksDir, 'pf2e');
+  const nestedPacksPf2e = path.join(pf2ePacksDir, 'packs', 'pf2e');
+  if (fs.existsSync(nestedPacksPf2e)) {
+    pf2ePacksDir = nestedPacksPf2e;
+  } else if (fs.existsSync(nestedPf2e)) {
+    pf2ePacksDir = nestedPf2e;
+  }
+}
+
 const customDir = path.resolve('data/custom');
 const outDir = path.resolve('public/data');
-
 fs.mkdirSync(outDir, { recursive: true });
+
+const VALID_SIZES = new Set(['tiny', 'sm', 'med', 'lg', 'huge', 'grg']);
+const VALID_RARITIES = new Set(['common', 'uncommon', 'rare', 'unique']);
+const VALID_TRADITIONS = new Set(['arcane', 'divine', 'occult', 'primal']);
 
 function slugify(str) {
   return String(str || '')
@@ -27,59 +64,153 @@ function slugify(str) {
     .replace(/^-+|-+$/g, '');
 }
 
+function titleCaseWord(s) {
+  if (!s) return '';
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+function formatTraitSlug(slug) {
+  const raw = String(slug || '').trim();
+  if (!raw) return '';
+  if (raw.startsWith('range-increment-')) {
+    return `range increment ${raw.replace('range-increment-', '')} feet`;
+  }
+  if (raw.startsWith('reach-')) {
+    return `reach ${raw.replace('reach-', '')} feet`;
+  }
+  if (raw.startsWith('thrown-')) {
+    return `thrown ${raw.replace('thrown-', '')} feet`;
+  }
+  if (raw.startsWith('deadly-')) {
+    return `deadly ${raw.replace('deadly-', '')}`;
+  }
+  if (raw.startsWith('fatal-')) {
+    return `fatal ${raw.replace('fatal-', '')}`;
+  }
+  if (raw.startsWith('reload-')) {
+    return `reload ${raw.replace('reload-', '')}`;
+  }
+  if (raw.startsWith('volley-')) {
+    return `volley ${raw.replace('volley-', '')} feet`;
+  }
+  if (raw.startsWith('two-hand-')) {
+    return `two-hand ${raw.replace('two-hand-', '')}`;
+  }
+  if (raw.startsWith('jousting-')) {
+    return `jousting ${raw.replace('jousting-', '')}`;
+  }
+  if (raw.startsWith('modular-')) {
+    return `modular ${raw.replace('modular-', '')}`;
+  }
+  if (raw.startsWith('versatile-')) {
+    return `versatile ${raw.replace('versatile-', '')}`;
+  }
+  return raw;
+}
+
 /**
- * Strips Foundry HTML & enriches @UUID/@Check/@Damage tags into plain text + [[...]] links.
+ * Strips Foundry HTML & enriches @UUID/@Check/@Damage/@Template/@Localize tags into clean prose + [[...]] links.
  */
 function cleanFoundryText(raw) {
   if (!raw) return '';
   let text = String(raw);
 
+  // Remove Foundry @Localize[...] references gracefully
+  text = text.replace(/@Localize\[[^\]]+\]/g, '');
+
   // @UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened 1} -> [[Frightened|Frightened 1]]
   text = text.replace(/@UUID\[[^\]]+\.([^\].]+)\]\{([^}]+)\}/g, (_, target, label) => {
-    return target.toLowerCase() === label.toLowerCase() ? `[[${label}]]` : `[[${target}|${label}]]`;
+    const cleanTarget = target.trim();
+    const cleanLabel = label.trim();
+    return cleanTarget.toLowerCase() === cleanLabel.toLowerCase()
+      ? `[[${cleanLabel}]]`
+      : `[[${cleanTarget}|${cleanLabel}]]`;
   });
-  text = text.replace(/@UUID\[[^\]]+\.([^\].]+)\]/g, (_, target) => `[[${target}]]`);
+  text = text.replace(/@UUID\[[^\]]+\.([^\].]+)\]/g, (_, target) => `[[${target.trim()}]]`);
 
-  // @Check[type:reflex|dc:20|basic:true] -> DC 20 basic Reflex save
+  // @Check[reflex|dc:20|basic] or @Check[type:reflex|dc:20|basic:true]{custom}
   text = text.replace(/@Check\[([^\]]+)\](?:\{([^}]+)\})?/g, (_, params, label) => {
-    if (label) return label;
-    const parts = Object.fromEntries(
-      params.split('|').map((kv) => {
-        const [k, v] = kv.split(':');
-        return [k?.trim(), v?.trim()];
-      })
-    );
-    const basic = parts.basic === 'true' ? 'basic ' : '';
-    const dc = parts.dc ? `DC ${parts.dc} ` : '';
-    const type = parts.type ? parts.type.charAt(0).toUpperCase() + parts.type.slice(1) : 'check';
-    return `${dc}${basic}${type} save`.trim();
+    if (label) return label.trim();
+    const segments = params.split('|').map((s) => s.trim()).filter(Boolean);
+    let checkType = '';
+    let dc = '';
+    let isBasic = false;
+    for (const seg of segments) {
+      if (seg === 'basic' || seg === 'basic:true') {
+        isBasic = true;
+      } else if (seg.includes(':')) {
+        const [k, ...rest] = seg.split(':');
+        const v = rest.join(':').trim();
+        if (k === 'type') checkType = v;
+        else if (k === 'dc') dc = v;
+      } else if (!checkType) {
+        checkType = seg;
+      }
+    }
+    const dcStr = dc ? `DC ${dc} ` : '';
+    const basicStr = isBasic ? 'basic ' : '';
+    const formattedType = checkType
+      ? checkType
+          .split('-')
+          .map((w) => titleCaseWord(w))
+          .join(' ')
+      : 'check';
+    const isSave = ['Fortitude', 'Reflex', 'Will'].includes(formattedType);
+    return `${dcStr}${basicStr}${formattedType}${isSave ? ' save' : ''}`.trim();
   });
 
-  // @Damage[2d6[fire]] -> 2d6 fire damage
-  text = text.replace(/@Damage\[([^\]]+)\](?:\{([^}]+)\})?/g, (_, expr, label) => {
-    if (label) return label;
-    return expr.replace(/\[([^\]]+)\]/g, ' $1').replace(/\s+/g, ' ').trim();
+  // @Damage[2d6[fire],1d4[persistent,bleed]]{label} -> 2d6 fire, 1d4 persistent bleed
+  text = text.replace(/@Damage\[([^\]]+(?:\[[^\]]*\][^\]]*)*)\](?:\{([^}]+)\})?/g, (_, expr, label) => {
+    if (label) return label.trim();
+    return expr
+      .replace(/\(([^)]+)\)\[([^\]]+)\]/g, '$1 $2')
+      .replace(/\[([^\]]+)\]/g, (_, inner) => ` ${inner.replace(/,/g, ' ')}`)
+      .replace(/\|[^\s]+/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
   });
 
-  // @Template[type:burst|distance:20] -> 20-foot burst
+  // @Template[burst|distance:20] or @Template[type:burst|distance:20] -> 20-foot burst
   text = text.replace(/@Template\[([^\]]+)\](?:\{([^}]+)\})?/g, (_, params, label) => {
-    if (label) return label;
-    const parts = Object.fromEntries(params.split('|').map((kv) => kv.split(':')));
-    return parts.distance && parts.type ? `${parts.distance}-foot ${parts.type}` : params;
+    if (label) return label.trim();
+    const segments = params.split('|').map((s) => s.trim()).filter(Boolean);
+    let shape = '';
+    let distance = '';
+    for (const seg of segments) {
+      if (seg.includes(':')) {
+        const [k, v] = seg.split(':');
+        if (k === 'type') shape = v?.trim() || '';
+        else if (k === 'distance') distance = v?.trim() || '';
+      } else if (!shape) {
+        shape = seg;
+      }
+    }
+    return distance && shape ? `${distance}-foot ${shape}` : params;
+  });
+
+  // Inline dice rolls [[/r 2d6 # comment]]{label} or [[/r 1d4]] -> label or 1d4
+  text = text.replace(/\[\[\/(?:gmr|br|r)\s+([^\]]+)\]\](?:\{([^}]+)\})?/gi, (_, rollExpr, label) => {
+    if (label) return label.trim();
+    return rollExpr.split('#')[0].trim();
   });
 
   // HTML tags to clean paragraphs
   text = text
+    .replace(/<hr\s*\/?>/gi, '\n\n')
     .replace(/<\/p>\s*<p[^>]*>/gi, '\n\n')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<li[^>]*>/gi, '\n• ')
     .replace(/<[^>]+>/g, '')
     .replace(/&nbsp;/g, ' ')
     .replace(/&rsquo;/g, '’')
+    .replace(/&lsquo;/g, '‘')
     .replace(/&ldquo;|&rdquo;/g, '"')
     .replace(/&amp;/g, '&')
     .replace(/&mdash;/g, '—')
     .replace(/&ndash;/g, '–')
+    .replace(/&times;/g, '×')
+    .replace(/&minus;/g, '-')
+    .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 
@@ -87,6 +218,7 @@ function cleanFoundryText(raw) {
 }
 
 function summarize(text) {
+  if (!text) return '';
   const firstPara = text.split('\n\n')[0] || text;
   const firstSentence = firstPara.match(/^[^.!?]+[.!?]/)?.[0] || firstPara;
   return firstSentence.length > 180 ? `${firstSentence.slice(0, 177)}...` : firstSentence;
@@ -99,15 +231,380 @@ function readJsonDir(dirPath) {
     const full = path.join(dirPath, entry.name);
     if (entry.isDirectory()) {
       results.push(...readJsonDir(full));
-    } else if (entry.name.endsWith('.json')) {
+    } else if (entry.name.endsWith('.json') && !entry.name.startsWith('_')) {
       try {
-        results.push(JSON.parse(fs.readFileSync(full, 'utf8')));
+        const doc = JSON.parse(fs.readFileSync(full, 'utf8'));
+        if (doc && typeof doc === 'object' && typeof doc.name === 'string') {
+          results.push(doc);
+        }
       } catch {
         // skip unreadable files
       }
     }
   }
   return results;
+}
+
+function ordinal(n) {
+  if (n === 1) return '1st';
+  if (n === 2) return '2nd';
+  if (n === 3) return '3rd';
+  return `${n}th`;
+}
+
+function formatPrice(priceObj) {
+  if (!priceObj || typeof priceObj !== 'object') return '0 gp';
+  const val = priceObj.value || priceObj;
+  const parts = [];
+  for (const unit of ['pp', 'gp', 'sp', 'cp']) {
+    if (typeof val[unit] === 'number' && val[unit] > 0) {
+      parts.push(`${val[unit]} ${unit}`);
+    }
+  }
+  return parts.length > 0 ? parts.join(', ') : '0 gp';
+}
+
+function formatBulk(bulkVal) {
+  if (bulkVal === null || bulkVal === undefined || bulkVal === 0 || bulkVal === '') return '—';
+  if (bulkVal === 0.1 || bulkVal === 'L') return 'L';
+  return String(bulkVal);
+}
+
+function formatUsage(usageVal) {
+  if (!usageVal) return undefined;
+  return String(usageVal).replace(/-/g, ' ');
+}
+
+function formatStrike(item) {
+  const sys = item.system || {};
+  const rawTraits = Array.isArray(sys.traits?.value) ? sys.traits.value : [];
+  const traits = rawTraits.map(formatTraitSlug).filter(Boolean);
+
+  const rangeObj = sys.range;
+  const hasRange = Boolean(
+    rangeObj && (rangeObj.increment || rangeObj.max) ||
+      sys.weaponType?.value === 'ranged' ||
+      rawTraits.some((t) => String(t).startsWith('range-increment-'))
+  );
+
+  if (rangeObj?.increment && !traits.some((t) => t.startsWith('range increment'))) {
+    traits.push(`range increment ${rangeObj.increment} feet`);
+  } else if (rangeObj?.max && !traits.some((t) => t.startsWith('range '))) {
+    traits.push(`range ${rangeObj.max} feet`);
+  }
+
+  const damageRolls = Object.values(sys.damageRolls || {});
+  const dmgParts = damageRolls
+    .map((r) => {
+      if (!r || !r.damage) return '';
+      const cat = r.category ? `${r.category} ` : '';
+      const dt = r.damageType ? ` ${r.damageType}` : '';
+      return `${r.damage} ${cat}${dt.trim()}`.replace(/\s+/g, ' ').trim();
+    })
+    .filter(Boolean);
+
+  const attackEffects = Array.isArray(sys.attackEffects?.value) ? sys.attackEffects.value : [];
+  for (const eff of attackEffects) {
+    const cleanEff = String(eff).replace(/-/g, ' ').trim();
+    if (cleanEff) dmgParts.push(cleanEff);
+  }
+  if (sys.attackEffects?.custom) {
+    dmgParts.push(cleanFoundryText(sys.attackEffects.custom));
+  }
+
+  return {
+    name: item.name,
+    type: hasRange ? 'ranged' : 'melee',
+    bonus: Number(sys.bonus?.value ?? 0),
+    traits,
+    damage: dmgParts.join(' plus ') || '0',
+  };
+}
+
+function formatAbility(item) {
+  const sys = item.system || {};
+  const rawActionType = sys.actionType?.value;
+  let actionType = 'passive';
+  let actions;
+  if (rawActionType === 'reaction' || rawActionType === 'free' || rawActionType === 'passive') {
+    actionType = rawActionType;
+  } else if (rawActionType === 'action') {
+    actionType = 'action';
+    const val = Number(sys.actions?.value);
+    if (val === 1 || val === 2 || val === 3) actions = val;
+  }
+
+  return {
+    name: item.name,
+    actionType,
+    ...(actions ? { actions } : {}),
+    traits: (Array.isArray(sys.traits?.value) ? sys.traits.value : []).map(formatTraitSlug),
+    description: cleanFoundryText(sys.description?.value),
+  };
+}
+
+function normalizeNpc(doc, packName) {
+  const sys = doc.system || {};
+  const items = Array.isArray(doc.items) ? doc.items : [];
+
+  const rawSize = sys.traits?.size?.value;
+  const size = VALID_SIZES.has(rawSize) ? rawSize : 'med';
+  const rawRarity = sys.traits?.rarity;
+  const rarity = VALID_RARITIES.has(rawRarity) ? rawRarity : 'common';
+
+  // Perception & senses
+  const rawSenses = Array.isArray(sys.perception?.senses) ? sys.perception.senses : [];
+  const senses = rawSenses
+    .map((s) => {
+      if (typeof s === 'string') return s.replace(/-/g, ' ');
+      if (!s || !s.type) return '';
+      const label = String(s.type).replace(/-/g, ' ');
+      const acuity = s.acuity ? ` (${s.acuity})` : '';
+      const range = s.range ? ` ${s.range} feet` : '';
+      return `${label}${acuity}${range}`;
+    })
+    .filter(Boolean);
+  if (sys.perception?.details) {
+    senses.push(cleanFoundryText(sys.perception.details));
+  }
+
+  // Languages
+  const languages = (Array.isArray(sys.details?.languages?.value) ? sys.details.languages.value : [])
+    .map((l) => titleCaseWord(String(l).replace(/-/g, ' ')));
+  if (sys.details?.languages?.details) {
+    languages.push(cleanFoundryText(sys.details.languages.details));
+  }
+
+  // Skills + Lore items
+  const skills = {};
+  if (sys.skills && typeof sys.skills === 'object') {
+    for (const [k, v] of Object.entries(sys.skills)) {
+      const mod = typeof v === 'number' ? v : v?.base ?? v?.value;
+      if (typeof mod === 'number' && !Number.isNaN(mod)) {
+        skills[k] = mod;
+      }
+    }
+  }
+  for (const item of items) {
+    if (item.type === 'lore') {
+      const mod = item.system?.mod?.value;
+      if (typeof mod === 'number' && !Number.isNaN(mod)) {
+        skills[item.name] = mod;
+      }
+    }
+  }
+
+  // Defenses
+  const attrs = sys.attributes || {};
+  const immunities = (Array.isArray(attrs.immunities) ? attrs.immunities : [])
+    .map((im) => (typeof im === 'string' ? im : im?.type))
+    .filter(Boolean)
+    .map((s) => String(s).replace(/-/g, ' '));
+
+  const resistances = (Array.isArray(attrs.resistances) ? attrs.resistances : [])
+    .filter((r) => r && r.type && typeof r.value === 'number')
+    .map((r) => ({
+      type: String(r.type).replace(/-/g, ' '),
+      value: r.value,
+      ...(Array.isArray(r.exceptions) && r.exceptions.length > 0
+        ? { exceptions: r.exceptions.map((e) => String(e).replace(/-/g, ' ')) }
+        : {}),
+    }));
+
+  const weaknesses = (Array.isArray(attrs.weaknesses) ? attrs.weaknesses : [])
+    .filter((w) => w && w.type && typeof w.value === 'number')
+    .map((w) => ({
+      type: String(w.type).replace(/-/g, ' '),
+      value: w.value,
+    }));
+
+  // Speeds
+  const otherSpeeds = (Array.isArray(attrs.speed?.otherSpeeds) ? attrs.speed.otherSpeeds : [])
+    .filter((s) => s && s.type && typeof s.value === 'number')
+    .map((s) => ({ type: String(s.type), value: s.value }));
+
+  // Strikes
+  const strikes = items.filter((i) => i.type === 'melee').map(formatStrike);
+
+  // Abilities (skip empty-description stubs)
+  const abilities = items
+    .filter((i) => i.type === 'action')
+    .map(formatAbility)
+    .filter((ab) => ab.name && ab.description);
+
+  // Spellcasting entries + embedded spells
+  const spellEntries = items.filter((i) => i.type === 'spellcastingEntry');
+  const embeddedSpells = items.filter((i) => i.type === 'spell');
+  const spellcasting = spellEntries
+    .map((entry) => {
+      const es = entry.system || {};
+      const entryId = entry._id;
+      const mySpells = embeddedSpells.filter((sp) => sp.system?.location?.value === entryId);
+      const groups = new Map();
+
+      for (const sp of mySpells) {
+        const spTraits = Array.isArray(sp.system?.traits?.value) ? sp.system.traits.value : [];
+        const isCantrip = spTraits.includes('cantrip');
+        const rank = sp.system?.location?.heightenedLevel ?? sp.system?.level?.value ?? 1;
+        const key = isCantrip ? `cantrip:${rank}` : `rank:${rank}`;
+        if (!groups.has(key)) {
+          groups.set(key, { isCantrip, rank, names: [] });
+        }
+        groups.get(key).names.push(sp.name);
+      }
+
+      const sortedGroups = Array.from(groups.values()).sort((a, b) => {
+        if (a.isCantrip !== b.isCantrip) return a.isCantrip ? 1 : -1;
+        return b.rank - a.rank;
+      });
+
+      const slots = es.slots || {};
+      const spellsList = sortedGroups.map((g) => {
+        const slotMax = slots[`slot${g.rank}`]?.max;
+        const label = g.isCantrip
+          ? `Cantrips (${ordinal(g.rank)})`
+          : slotMax && slotMax > 0
+          ? `${ordinal(g.rank)} (${slotMax} slots)`
+          : ordinal(g.rank);
+        return { label, list: g.names };
+      });
+
+      const attackVal = es.spelldc?.value;
+      return {
+        name: entry.name || 'Spells',
+        tradition: es.tradition?.value || 'arcane',
+        dc: Number(es.spelldc?.dc ?? 10),
+        ...(typeof attackVal === 'number' && attackVal !== 0 ? { attack: attackVal } : {}),
+        spells: spellsList,
+      };
+    })
+    .filter((sc) => sc.spells.length > 0);
+
+  const acDetails = cleanFoundryText(attrs.ac?.details) || undefined;
+  const hpDetails = cleanFoundryText(attrs.hp?.details) || undefined;
+
+  const baseId = slugify(doc.name);
+  const packPrefix = packName && packName.includes('edgewatch') ? 'aoe-' : '';
+  const id = `${packPrefix}${baseId}`;
+
+  return {
+    id,
+    name: doc.name,
+    level: Number(sys.details?.level?.value ?? 0),
+    size,
+    traits: (Array.isArray(sys.traits?.value) ? sys.traits.value : []).map(formatTraitSlug),
+    rarity,
+    source: sys.details?.publication?.title || packName || 'Monster Core',
+    perception: {
+      mod: Number(sys.perception?.mod ?? 0),
+      senses,
+    },
+    languages,
+    skills,
+    attributes: {
+      str: Number(sys.abilities?.str?.mod ?? 0),
+      dex: Number(sys.abilities?.dex?.mod ?? 0),
+      con: Number(sys.abilities?.con?.mod ?? 0),
+      int: Number(sys.abilities?.int?.mod ?? 0),
+      wis: Number(sys.abilities?.wis?.mod ?? 0),
+      cha: Number(sys.abilities?.cha?.mod ?? 0),
+    },
+    defenses: {
+      ac: Number(attrs.ac?.value ?? 10),
+      ...(acDetails ? { acDetails } : {}),
+      hp: Number(attrs.hp?.max ?? attrs.hp?.value ?? 1),
+      ...(hpDetails ? { hpDetails } : {}),
+      fort: Number(sys.saves?.fortitude?.value ?? 0),
+      ref: Number(sys.saves?.reflex?.value ?? 0),
+      will: Number(sys.saves?.will?.value ?? 0),
+      immunities,
+      resistances,
+      weaknesses,
+    },
+    speeds: {
+      land: Number(attrs.speed?.value ?? 0),
+      other: otherSpeeds,
+    },
+    strikes,
+    abilities,
+    ...(spellcasting.length > 0 ? { spellcasting } : {}),
+  };
+}
+
+function normalizeHazard(doc, packName) {
+  const sys = doc.system || {};
+  const attrs = sys.attributes || {};
+  const details = sys.details || {};
+  const items = Array.isArray(doc.items) ? doc.items : [];
+
+  const isComplex = Boolean(details.isComplex);
+  const rawRarity = sys.traits?.rarity;
+  const rarity = VALID_RARITIES.has(rawRarity) ? rawRarity : 'common';
+
+  const stealthVal = attrs.stealth?.value;
+  const stealthDetails = cleanFoundryText(attrs.stealth?.details) || undefined;
+  const stealth = {};
+  if (typeof stealthVal === 'number') {
+    if (isComplex) stealth.mod = stealthVal;
+    else stealth.dc = 10 + stealthVal;
+  }
+  if (stealthDetails) stealth.details = stealthDetails;
+
+  const disableText = cleanFoundryText(details.disable);
+  const disable = disableText
+    ? disableText
+        .split(/\n+|;\s*/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : [];
+
+  const hasHealth = Boolean(attrs.hasHealth || (attrs.hp?.max && attrs.hp.max > 0));
+  const hpMax = hasHealth ? Number(attrs.hp?.max ?? attrs.hp?.value ?? 0) : undefined;
+  const immunities = (Array.isArray(attrs.immunities) ? attrs.immunities : [])
+    .map((im) => (typeof im === 'string' ? im : im?.type))
+    .filter(Boolean)
+    .map((s) => String(s).replace(/-/g, ' '));
+
+  const fortVal = sys.saves?.fortitude?.value;
+  const refVal = sys.saves?.reflex?.value;
+
+  const defenses = hasHealth
+    ? {
+        ...(typeof attrs.ac?.value === 'number' ? { ac: attrs.ac.value } : {}),
+        ...(typeof attrs.hardness === 'number' && attrs.hardness > 0 ? { hardness: attrs.hardness } : {}),
+        ...(hpMax && hpMax > 0 ? { hp: hpMax, bt: Math.floor(hpMax / 2) } : {}),
+        ...(typeof fortVal === 'number' ? { fort: fortVal } : {}),
+        ...(typeof refVal === 'number' ? { ref: refVal } : {}),
+        ...(immunities.length > 0 ? { immunities } : {}),
+      }
+    : undefined;
+
+  const strikes = items.filter((i) => i.type === 'melee').map(formatStrike);
+  const abilities = items
+    .filter((i) => i.type === 'action')
+    .map(formatAbility)
+    .filter((ab) => ab.name && ab.description);
+
+  const routine = cleanFoundryText(details.routine) || undefined;
+  const reset = cleanFoundryText(details.reset) || undefined;
+
+  return {
+    id: `hazard-${slugify(doc.name)}`,
+    name: doc.name,
+    level: Number(details.level?.value ?? 0),
+    complexity: isComplex ? 'complex' : 'simple',
+    traits: (Array.isArray(sys.traits?.value) ? sys.traits.value : []).map(formatTraitSlug),
+    rarity,
+    source: details.publication?.title || packName || 'GM Core',
+    stealth,
+    description: cleanFoundryText(details.description) || doc.name,
+    disable,
+    ...(defenses && Object.keys(defenses).length > 0 ? { defenses } : {}),
+    strikes,
+    abilities,
+    ...(routine ? { routine } : {}),
+    ...(reset ? { reset } : {}),
+  };
 }
 
 function normalizeCondition(doc) {
@@ -135,7 +632,7 @@ function normalizeAction(doc) {
     name: doc.name,
     category: 'action',
     actions,
-    traits: doc.system?.traits?.value || [],
+    traits: (doc.system?.traits?.value || []).map(formatTraitSlug),
     summary: summarize(desc),
     description: desc,
     source: doc.system?.publication?.title || 'Player Core',
@@ -143,59 +640,131 @@ function normalizeAction(doc) {
 }
 
 function normalizeSpell(doc) {
-  const desc = cleanFoundryText(doc.system?.description?.value);
-  const traits = doc.system?.traits?.value || [];
+  const sys = doc.system || {};
+  const desc = cleanFoundryText(sys.description?.value);
+  const traits = (Array.isArray(sys.traits?.value) ? sys.traits.value : []).map(formatTraitSlug);
   const isCantrip = traits.includes('cantrip');
-  const rawTime = doc.system?.time?.value;
+  const rawTime = sys.time?.value;
   const cast = rawTime === '1' || rawTime === '2' || rawTime === '3' ? Number(rawTime) : rawTime || 2;
+  const traditions = (Array.isArray(sys.traits?.traditions) ? sys.traits.traditions : []).filter(
+    (t) => VALID_TRADITIONS.has(t)
+  );
+
   return {
     id: `spell-${slugify(doc.name)}`,
     name: doc.name,
     category: 'spell',
-    rank: isCantrip ? 0 : doc.system?.level?.value ?? 1,
-    isFocus: traits.includes('focus') || undefined,
-    traditions: doc.system?.traits?.traditions || [],
+    rank: isCantrip ? 0 : Number(sys.level?.value ?? 1),
+    ...(traits.includes('focus') ? { isFocus: true } : {}),
+    traditions,
     cast,
     traits,
-    range: doc.system?.range?.value || undefined,
-    area: doc.system?.area?.value
-      ? `${doc.system.area.value}-foot ${doc.system.area.type || 'burst'}`
-      : undefined,
-    targets: doc.system?.target?.value || undefined,
-    defense: doc.system?.defense?.save?.statistic
-      ? `${doc.system.defense.save.basic ? 'basic ' : ''}${doc.system.defense.save.statistic}`
-      : undefined,
-    duration: doc.system?.duration?.value || undefined,
+    ...(sys.range?.value ? { range: String(sys.range.value) } : {}),
+    ...(sys.area?.value
+      ? { area: `${sys.area.value}-foot ${sys.area.type || 'burst'}` }
+      : {}),
+    ...(sys.target?.value ? { targets: String(sys.target.value) } : {}),
+    ...(sys.defense?.save?.statistic
+      ? {
+          defense: `${sys.defense.save.basic ? 'basic ' : ''}${titleCaseWord(
+            sys.defense.save.statistic
+          )}`,
+        }
+      : {}),
+    ...(sys.duration?.value ? { duration: String(sys.duration.value) } : {}),
     summary: summarize(desc),
     description: desc,
-    source: doc.system?.publication?.title || 'Player Core',
+    source: sys.publication?.title || 'Player Core',
   };
 }
 
 function normalizeFeat(doc) {
-  const desc = cleanFoundryText(doc.system?.description?.value);
-  const actionType = doc.system?.actionType?.value;
+  const sys = doc.system || {};
+  const desc = cleanFoundryText(sys.description?.value);
+  const actionType = sys.actionType?.value;
   const actions =
     actionType === 'reaction' || actionType === 'free' || actionType === 'passive'
       ? actionType
-      : doc.system?.actions?.value || 'passive';
+      : sys.actions?.value || 'passive';
+  const rawCat = sys.category;
+  const featType =
+    rawCat === 'class' || rawCat === 'ancestry' || rawCat === 'skill' || rawCat === 'general'
+      ? rawCat
+      : 'general';
+  const prerequisites = (Array.isArray(sys.prerequisites?.value) ? sys.prerequisites.value : [])
+    .map((p) => p?.value)
+    .filter(Boolean)
+    .join(', ');
+
   return {
     id: `feat-${slugify(doc.name)}`,
     name: doc.name,
     category: 'feat',
-    level: doc.system?.level?.value ?? 1,
-    featType: doc.system?.category || 'general',
+    level: Number(sys.level?.value ?? 1),
+    featType,
     actions,
-    traits: doc.system?.traits?.value || [],
-    prerequisites: (doc.system?.prerequisites?.value || []).map((p) => p.value).join(', ') || undefined,
+    traits: (Array.isArray(sys.traits?.value) ? sys.traits.value : []).map(formatTraitSlug),
+    ...(prerequisites ? { prerequisites } : {}),
     summary: summarize(desc),
     description: desc,
-    source: doc.system?.publication?.title || 'Player Core',
+    source: sys.publication?.title || 'Player Core',
+  };
+}
+
+const EQUIPMENT_TYPE_MAP = {
+  weapon: 'weapon',
+  armor: 'armor',
+  shield: 'shield',
+  consumable: 'consumable',
+  ammo: 'consumable',
+  equipment: 'worn',
+  backpack: 'gear',
+  treasure: 'gear',
+  kit: 'gear',
+};
+
+function normalizeEquipment(doc) {
+  const sys = doc.system || {};
+  const desc = cleanFoundryText(sys.description?.value);
+  const rawRarity = sys.traits?.rarity;
+  const rarity = VALID_RARITIES.has(rawRarity) ? rawRarity : 'common';
+  const itemType = EQUIPMENT_TYPE_MAP[doc.type] || 'gear';
+
+  const stats = {};
+  if (doc.type === 'weapon' && sys.damage?.dice && sys.damage?.die) {
+    stats.damage = `${sys.damage.dice}${sys.damage.die} ${sys.damage.damageType || ''}`.trim();
+  }
+  if (sys.category) stats.category = String(sys.category);
+  if (typeof sys.acBonus === 'number' && sys.acBonus > 0) stats.acBonus = sys.acBonus;
+  if (typeof sys.hardness === 'number' && sys.hardness > 0) stats.hardness = sys.hardness;
+  if (typeof sys.hp?.max === 'number' && sys.hp.max > 0) {
+    stats.hp = sys.hp.max;
+    stats.bt = Math.floor(sys.hp.max / 2);
+  }
+
+  return {
+    id: `item-${slugify(doc.name)}`,
+    name: doc.name,
+    category: 'equipment',
+    itemType,
+    level: Number(sys.level?.value ?? 0),
+    price: formatPrice(sys.price),
+    bulk: formatBulk(sys.bulk?.value),
+    ...(sys.usage?.value ? { usage: formatUsage(sys.usage.value) } : {}),
+    traits: (Array.isArray(sys.traits?.value) ? sys.traits.value : []).map(formatTraitSlug),
+    rarity,
+    ...(Object.keys(stats).length > 0 ? { stats } : {}),
+    summary: summarize(desc),
+    description: desc,
+    source: sys.publication?.title || 'Player Core',
   };
 }
 
 function mergeById(base, custom) {
-  const map = new Map(base.map((item) => [item.id, item]));
+  const map = new Map();
+  for (const item of base) {
+    if (item?.id) map.set(item.id, item);
+  }
   for (const item of custom) {
     if (item?.id) map.set(item.id, item);
   }
@@ -227,26 +796,92 @@ const datasets = {
 
 if (pf2ePacksDir && fs.existsSync(pf2ePacksDir)) {
   console.log(`Reading Foundry PF2e packs from ${pf2ePacksDir}...`);
-  const conditions = readJsonDir(path.join(pf2ePacksDir, 'conditions')).map(normalizeCondition);
-  const actions = readJsonDir(path.join(pf2ePacksDir, 'actions')).map(normalizeAction);
-  datasets.rules = [...conditions, ...actions];
-  datasets.spells = readJsonDir(path.join(pf2ePacksDir, 'spells')).map(normalizeSpell);
-  datasets.feats = readJsonDir(path.join(pf2ePacksDir, 'feats')).map(normalizeFeat);
+
+  // Creatures packs (also capture adventure-specific hazards embedded inside AP bestiaries!)
+  for (const packName of config.packs?.creatures || []) {
+    const docs = readJsonDir(path.join(pf2ePacksDir, packName));
+    let npcCount = 0;
+    let hazCount = 0;
+    for (const doc of docs) {
+      if (doc.type === 'npc') {
+        datasets.creatures.push(normalizeNpc(doc, packName));
+        npcCount++;
+      } else if (doc.type === 'hazard') {
+        datasets.hazards.push(normalizeHazard(doc, packName));
+        hazCount++;
+      }
+    }
+    console.log(`  ${packName}: ${npcCount} creatures${hazCount ? `, ${hazCount} hazards` : ''}`);
+  }
+
+  for (const packName of config.packs?.hazards || []) {
+    const docs = readJsonDir(path.join(pf2ePacksDir, packName)).filter((d) => d.type === 'hazard');
+    datasets.hazards.push(...docs.map((d) => normalizeHazard(d, packName)));
+    console.log(`  ${packName}: ${docs.length} hazards`);
+  }
+
+  for (const packName of config.packs?.spells || []) {
+    const docs = readJsonDir(path.join(pf2ePacksDir, packName)).filter((d) => d.type === 'spell');
+    datasets.spells.push(...docs.map(normalizeSpell));
+    console.log(`  ${packName}: ${docs.length} spells`);
+  }
+
+  for (const packName of config.packs?.feats || []) {
+    const docs = readJsonDir(path.join(pf2ePacksDir, packName)).filter((d) => d.type === 'feat');
+    datasets.feats.push(...docs.map(normalizeFeat));
+    console.log(`  ${packName}: ${docs.length} feats`);
+  }
+
+  for (const packName of config.packs?.equipment || []) {
+    const docs = readJsonDir(path.join(pf2ePacksDir, packName)).filter(
+      (d) => d.type && Object.prototype.hasOwnProperty.call(EQUIPMENT_TYPE_MAP, d.type)
+    );
+    datasets.equipment.push(...docs.map(normalizeEquipment));
+    console.log(`  ${packName}: ${docs.length} equipment`);
+  }
+
+  for (const packName of config.packs?.conditions || []) {
+    const docs = readJsonDir(path.join(pf2ePacksDir, packName)).filter((d) => d.type === 'condition');
+    datasets.rules.push(...docs.map(normalizeCondition));
+    console.log(`  ${packName}: ${docs.length} conditions`);
+  }
+
+  for (const packName of config.packs?.actions || []) {
+    const docs = readJsonDir(path.join(pf2ePacksDir, packName)).filter((d) => d.type === 'action');
+    datasets.rules.push(...docs.map(normalizeAction));
+    console.log(`  ${packName}: ${docs.length} actions`);
+  }
 } else {
   console.log('No --pf2e-dir supplied; building only custom overrides from ./data/custom/ if present.');
 }
 
 let written = 0;
+const manifestCounts = {};
+const hasher = crypto.createHash('sha256');
+
 for (const key of Object.keys(datasets)) {
   const merged = mergeById(datasets[key], readCustom(key));
   if (merged.length > 0) {
     const dest = path.join(outDir, `${key}.json`);
-    fs.writeFileSync(dest, JSON.stringify(merged, null, 2));
-    console.log(`Wrote ${merged.length} records -> ${dest}`);
+    const payload = pretty ? JSON.stringify(merged, null, 2) : JSON.stringify(merged);
+    fs.writeFileSync(dest, payload);
+    hasher.update(key).update(payload);
+    manifestCounts[key] = merged.length;
+    console.log(`Wrote ${merged.length} records -> ${dest} (${(payload.length / 1024).toFixed(0)} KB)`);
     written++;
   }
 }
 
-if (written === 0) {
+if (written > 0) {
+  const manifest = {
+    generatedAt: new Date().toISOString(),
+    ref: refArg ? refArg.split('=')[1] : config.ref || 'v14-dev',
+    packs: config.packs,
+    counts: manifestCounts,
+    hash: hasher.digest('hex').slice(0, 16),
+  };
+  fs.writeFileSync(path.join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2));
+  console.log(`Wrote manifest.json (hash ${manifest.hash})`);
+} else {
   console.log('No external datasets written (app will use built-in Remaster starter data).');
 }

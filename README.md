@@ -46,12 +46,17 @@ Accessible on your local network at `http://<your-lan-ip>:4173`. You can also se
 
 ---
 
-## Populating Full PF2e Datasets (`scripts/build-data.mjs`)
+## Syncing Full Foundry PF2e Packs (`npm run sync:foundry`)
 
-To bundle full Foundry PF2e Remaster packs or custom PDF-extracted JSON files into `public/data/`:
+Selected packs from [`foundryvtt/pf2e`](https://github.com/foundryvtt/pf2e) are configured in `foundry-packs.json` (currently `pathfinder-monster-core`, `pathfinder-monster-core-2`, `agents-of-edgewatch-bestiary`, `hazards`, `spells`, `feats`, `equipment`, `conditions`, and `actions` from `v14-dev`).
+
+* **GitHub Pages:** `.github/workflows/deploy-pages.yml` automatically runs `npm run sync:foundry` before building, using a shallow Git sparse-checkout so only the configured pack folders are downloaded and compiled into `dist/data/*.json`.
+* **Local / LAN:** Run `npm run sync:foundry` once before `npm run dev` or `npm run build` to populate `public/data/*.json` locally:
 
 ```bash
-node scripts/build-data.mjs --pf2e-dir=/path/to/pf2e/packs
+npm run sync:foundry
+npm run build
+npm run preview
 ```
 
-Place any personal campaign overrides (`creatures.json`, `encounters.json`, etc.) in `./data/custom/` before running `npm run build:data`, or load them directly at runtime via **Import JSON**. Any valid JSON files present in `public/data/*.json` are automatically merged into IndexedDB on boot.
+To add or remove Foundry packs (or pin a different branch/tag), edit `foundry-packs.json`. You can also place personal PDF-extracted overrides in `./data/custom/*.json` before running `npm run sync:foundry` / `npm run build:data`, or import JSON files at runtime via **Data → Import**.

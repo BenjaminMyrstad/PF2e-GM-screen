@@ -81,9 +81,7 @@ export const CastIndicator: React.FC<{
   }
   if (typeof cast === 'string' && cast.trim()) {
     return (
-      <span className="text-[11px] font-semibold text-[#57534C] px-1.5 py-0.5 rounded-[2px] bg-[#ECE8DF] whitespace-nowrap">
-        {cast}
-      </span>
+      <span className="text-[11px] font-semibold text-[#524E47] whitespace-nowrap">{cast}</span>
     );
   }
   return null;
@@ -99,9 +97,9 @@ export const TraitBadge: React.FC<{
 }> = ({ trait, variant = 'default', rulesMap, onHoverRule, onLeaveRule, onPinRule }) => {
   const matched = rulesMap ? lookupRuleTerm(trait, rulesMap) : null;
   const styles = {
-    default: 'bg-[#5D1712] text-[#FAF9F6] border-[#C8AE7D]',
-    size: 'bg-[#2B5B4C] text-[#FAF9F6] border-[#C8AE7D]',
-    rarity: 'bg-[#273E63] text-[#FAF9F6] border-[#C8AE7D]',
+    default: 'bg-[#5B1A15] text-[#FAF8F4] border-[#C9AF7A]',
+    size: 'bg-[#2C523D] text-[#FAF8F4] border-[#C9AF7A]',
+    rarity: 'bg-[#243B5A] text-[#FAF8F4] border-[#C9AF7A]',
   };
 
   return (
@@ -109,8 +107,8 @@ export const TraitBadge: React.FC<{
       onMouseEnter={matched && onHoverRule ? (e) => onHoverRule(matched, e, 0) : undefined}
       onMouseLeave={matched && onLeaveRule ? onLeaveRule : undefined}
       onClick={matched && onPinRule ? () => onPinRule(matched) : undefined}
-      className={`font-display inline-flex items-center px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-[0.06em] border rounded-[1px] leading-none whitespace-nowrap ${styles[variant]} ${
-        matched ? 'cursor-pointer hover:brightness-110 transition' : ''
+      className={`font-display inline-flex items-center px-1.5 py-[2px] text-[10.5px] font-semibold uppercase tracking-[0.07em] border rounded-none leading-none whitespace-nowrap ${styles[variant]} ${
+        matched ? 'cursor-pointer hover:brightness-110 transition-all' : ''
       }`}
     >
       {trait}

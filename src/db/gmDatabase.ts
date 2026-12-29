@@ -86,6 +86,28 @@ const DATASET_FILES: DatasetType[] = [
   'encounters',
 ];
 
+const STATIC_PACK_HASH_KEY = 'pf2e-static-packs-hash';
+
+interface StaticPackManifest {
+  hash?: string;
+  counts?: Partial<Record<DatasetType, number>>;
+}
+
+async function tryFetchManifest(): Promise<StaticPackManifest | null> {
+  try {
+    const baseUrl = import.meta.env.BASE_URL || './';
+    const res = await fetch(`${baseUrl}data/manifest.json`, { cache: 'no-cache' });
+    if (!res.ok) return null;
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) return null;
+    const parsed: unknown = await res.json();
+    if (!parsed || typeof parsed !== 'object') return null;
+    return parsed as StaticPackManifest;
+  } catch {
+    return null;
+  }
+}
+
 async function tryFetchStaticPack<T extends { id: string }>(
   dataset: DatasetType
 ): Promise<T[] | null> {
@@ -153,17 +175,33 @@ export async function initializeDatabase(): Promise<HydratedWorkspace> {
     }
   }
 
-  // Merge any prebuilt static JSON datasets placed in public/data/ (e.g. from scripts/build-data.mjs)
+  // Merge any prebuilt static JSON datasets placed in public/data/ (e.g. from npm run sync:foundry)
   const loadedStaticPacks: string[] = [];
-  await Promise.all(
-    DATASET_FILES.map(async (dataset) => {
-      const records = await tryFetchStaticPack<{ id: string }>(dataset);
-      if (records && records.length > 0) {
-        await mergeDatasetInDb(dataset, records);
-        loadedStaticPacks.push(dataset);
-      }
-    })
-  );
+  const manifest = await tryFetchManifest();
+  const storedHash =
+    typeof window !== 'undefined' ? window.localStorage.getItem(STATIC_PACK_HASH_KEY) : null;
+  const shouldSyncStaticPacks =
+    !manifest?.hash || isFirstBoot || storedHash !== manifest.hash;
+
+  if (shouldSyncStaticPacks) {
+    const datasetsToFetch = manifest?.counts
+      ? DATASET_FILES.filter((dataset) => (manifest.counts?.[dataset] ?? 0) > 0)
+      : DATASET_FILES;
+
+    await Promise.all(
+      datasetsToFetch.map(async (dataset) => {
+        const records = await tryFetchStaticPack<{ id: string }>(dataset);
+        if (records && records.length > 0) {
+          await mergeDatasetInDb(dataset, records);
+          loadedStaticPacks.push(dataset);
+        }
+      })
+    );
+
+    if (manifest?.hash && typeof window !== 'undefined') {
+      window.localStorage.setItem(STATIC_PACK_HASH_KEY, manifest.hash);
+    }
+  }
 
   const [
     creatures,
@@ -285,6 +323,10 @@ export async function resetDatabaseToStarter(): Promise<HydratedWorkspace> {
         await gmDb.session.put(DEFAULT_SESSION);
       }
   );
+
+  if (typeof window !== 'undefined') {
+    window.localStorage.removeItem(STATIC_PACK_HASH_KEY);
+  }
 
   return {
     creatures: INITIAL_CREATURES,

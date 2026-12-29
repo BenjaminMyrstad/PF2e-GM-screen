@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Check, Trash2, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Check, Plus, X } from 'lucide-react';
 import { COMMON_CONDITIONS } from '../data/starterData';
 import type { Combatant } from '../types/pf2e';
 import { lookupRuleTerm } from '../utils/pf2eHelpers';
@@ -26,18 +26,29 @@ export const CombatantRow: React.FC<
   onLeaveRule,
   onPinRule,
 }) => {
+  const [editingHp, setEditingHp] = useState(false);
   const [hpDelta, setHpDelta] = useState('');
+  const hpInputRef = useRef<HTMLInputElement>(null);
+
   const [addingCond, setAddingCond] = useState(false);
   const [condName, setCondName] = useState('Frightened');
   const [condVal, setCondVal] = useState('1');
   const [condRounds, setCondRounds] = useState('');
 
+  useEffect(() => {
+    if (editingHp) {
+      hpInputRef.current?.focus();
+    }
+  }, [editingHp]);
+
   const hpPct = Math.max(0, Math.min(100, (combatant.hp / Math.max(1, combatant.maxHp)) * 100));
 
-  const applyHpChange = (e: React.FormEvent) => {
-    e.preventDefault();
+  const commitHpChange = () => {
     const raw = hpDelta.trim();
-    if (!raw) return;
+    if (!raw) {
+      setEditingHp(false);
+      return;
+    }
 
     let newHp = combatant.hp;
     let newTemp = combatant.tempHp || 0;
@@ -64,6 +75,12 @@ export const CombatantRow: React.FC<
 
     onUpdate(combatant.instanceId, { hp: newHp, tempHp: newTemp });
     setHpDelta('');
+    setEditingHp(false);
+  };
+
+  const applyHpChange = (e: React.FormEvent) => {
+    e.preventDefault();
+    commitHpChange();
   };
 
   const handleAddCondition = (e: React.FormEvent) => {
@@ -105,228 +122,255 @@ export const CombatantRow: React.FC<
   };
 
   const hasLinkedStatblock = Boolean(combatant.creatureId || combatant.hazardId);
-  const roleLabel = combatant.isPC ? 'PC' : combatant.isHazard ? 'Hazard' : 'NPC';
-  const roleColor = combatant.isPC
-    ? 'text-[#2B5B4C]'
-    : combatant.isHazard
-    ? 'text-[#6B4A10]'
-    : 'text-[#8C2318]';
+  const showSecondLine = combatant.conditions.length > 0 || addingCond;
 
   return (
     <div
-      className={`border-b border-[#E0DBD1] px-3.5 py-2.5 transition-colors ${
-        isActive
-          ? 'bg-[#F8F3E6] ring-1 ring-inset ring-[#1C1B19]/15'
-          : 'bg-[#FFFFFF] hover:bg-[#FAF9F6]'
+      className={`group border-b border-[#DDD9D0] px-3 py-2 transition-colors ${
+        isActive ? 'bg-[#F5EFE0]' : 'bg-[#FDFCFA] hover:bg-[#F5F4F0]'
       }`}
     >
+      {/* Primary compact combat row */}
       <div className="flex items-center gap-2.5">
         <input
           type="number"
-          aria-label="Initiative"
+          aria-label={`Initiative for ${combatant.name}`}
           value={combatant.initiative}
           onChange={(e) =>
             onUpdate(combatant.instanceId, { initiative: parseInt(e.target.value, 10) || 0 })
           }
-          className={`w-10 text-center tabular font-bold text-sm py-1 rounded-sm border focus:outline-none focus:border-[#1C1B19] ${
+          className={`w-8 h-7 text-center tabular font-bold text-xs rounded-[2px] border focus:outline-none focus:border-[#1A1918] shrink-0 ${
             isActive
-              ? 'bg-[#8C2318] border-[#8C2318] text-[#FAF9F6]'
-              : 'bg-[#F6F4EE] border-[#D6D0C4] text-[#1C1B19]'
+              ? 'bg-[#8C2318] border-[#8C2318] text-[#FAF8F4]'
+              : 'bg-[#F2F0EB] border-[#CFCBC2] text-[#1A1918]'
           }`}
         />
 
         <div className="flex-1 min-w-0">
-          <div className="flex items-baseline gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                if (combatant.creatureId) onSelectCreature(combatant.creatureId);
-                else if (combatant.hazardId) onSelectHazard(combatant.hazardId);
-              }}
-              className={`font-bold text-sm truncate text-left ${
-                hasLinkedStatblock
-                  ? 'text-[#1C1B19] hover:text-[#8C2318] cursor-pointer underline decoration-[#D6D0C4] underline-offset-2'
-                  : 'text-[#2B5B4C] cursor-default'
-              }`}
-            >
-              {combatant.name}
-            </button>
-            <span className="text-[#C8C2B6]" aria-hidden="true">
-              ·
-            </span>
-            <span className={`font-display text-[11px] uppercase tracking-wider font-bold ${roleColor}`}>
-              {roleLabel}
-            </span>
-            {isActive && (
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-[#8C2318] ml-auto shrink-0">
-                Active
-              </span>
-            )}
-          </div>
-        </div>
-
-        <div className="tabular text-xs text-[#57534C] shrink-0 flex items-center gap-1.5">
-          {combatant.hardness !== undefined && (
-            <span title="Hardness" className="text-[11px] text-[#6B4A10]">
-              <span className="text-[9px] font-semibold uppercase mr-0.5">HDN</span>
-              <strong>{combatant.hardness}</strong>
-            </span>
-          )}
-          <span title="Armor Class">
-            <span className="text-[10px] font-semibold text-[#78736A] uppercase mr-0.5">AC</span>
-            <strong className="text-[#1C1B19]">{combatant.ac}</strong>
-          </span>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => onRemove(combatant.instanceId)}
-          title="Remove from Initiative"
-          className="text-[#9E988E] hover:text-[#8C2318] p-0.5 cursor-pointer"
-        >
-          <Trash2 className="w-3.5 h-3.5" />
-        </button>
-      </div>
-
-      <div className="mt-2 flex items-center gap-2.5">
-        <div className="flex-1">
-          <div className="flex items-baseline justify-between text-xs mb-1 tabular">
-            <span className="font-bold text-[#1C1B19]">
-              {combatant.hp}
-              <span className="text-[#78736A] font-normal">/{combatant.maxHp}</span>
-              {combatant.tempHp > 0 && (
-                <span className="ml-1.5 text-[#273E63] font-semibold">+{combatant.tempHp}t</span>
-              )}
-            </span>
-            {combatant.hp === 0 && (
-              <span className="text-[10px] font-bold uppercase tracking-wider text-[#8C2318]">
-                {combatant.isPC ? 'Dying' : 'Defeated'}
-              </span>
-            )}
-          </div>
-          <div className="h-1.5 w-full bg-[#ECE8DF] overflow-hidden">
-            <div
-              className={`h-full transition-all duration-200 ${
-                hpPct > 50 ? 'bg-[#2B5B4C]' : hpPct > 25 ? 'bg-[#B47B09]' : 'bg-[#8C2318]'
-              }`}
-              style={{ width: `${hpPct}%` }}
-            />
-          </div>
-        </div>
-
-        <form onSubmit={applyHpChange} className="flex items-center">
-          <input
-            type="text"
-            value={hpDelta}
-            onChange={(e) => setHpDelta(e.target.value)}
-            placeholder="-5 / +4"
-            title="Type -8 for damage, +5 for healing, t5 for temp HP, or exact number, then Enter"
-            className="w-16 px-1.5 py-0.5 text-xs tabular rounded-sm bg-[#F6F4EE] border border-[#D6D0C4] text-[#1C1B19] placeholder:text-[#9E988E] focus:outline-none focus:border-[#1C1B19] focus:bg-[#FFFFFF]"
-          />
-        </form>
-      </div>
-
-      <div className="mt-2 flex flex-wrap items-center gap-1">
-        {combatant.conditions.map((cond) => {
-          const matchedRule = lookupRuleTerm(cond.name, rulesMap);
-          return (
-            <span
-              key={cond.id}
-              onMouseEnter={matchedRule ? (e) => onHoverRule(matchedRule, e, 0) : undefined}
-              onMouseLeave={matchedRule ? onLeaveRule : undefined}
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] text-[11px] bg-[#FAF4E6] border border-[#D8BE87] text-[#6B4A10]"
-            >
+          <div className="flex items-baseline justify-between gap-2">
+            <div className="flex items-baseline gap-1.5 min-w-0">
               <button
                 type="button"
-                onClick={() => matchedRule && onPinRule(matchedRule)}
-                className="font-medium hover:underline cursor-pointer"
+                onClick={() => {
+                  if (combatant.creatureId) onSelectCreature(combatant.creatureId);
+                  else if (combatant.hazardId) onSelectHazard(combatant.hazardId);
+                }}
+                className={`text-[13.5px] font-semibold truncate text-left leading-tight ${
+                  hasLinkedStatblock
+                    ? 'text-[#1A1918] hover:text-[#8C2318] cursor-pointer'
+                    : 'text-[#254D3E] cursor-default'
+                }`}
               >
-                {cond.name}
-                {cond.value ? ` ${cond.value}` : ''}
+                {combatant.name}
               </button>
-              {cond.value !== null && (
-                <button
-                  type="button"
-                  onClick={() => adjustConditionValue(cond.id, -1)}
-                  title="Decrease value"
-                  className="text-[10px] px-0.5 text-[#8A6118] hover:text-[#1C1B19] cursor-pointer"
-                >
-                  −
-                </button>
-              )}
-              {cond.rounds !== null && (
-                <span className="tabular text-[10px] text-[#8A6118] border-l border-[#D8BE87] pl-1">
-                  {cond.rounds}r
+              {combatant.isPC && (
+                <span className="font-display text-[10px] font-bold uppercase tracking-[0.06em] text-[#254D3E]/80 shrink-0">
+                  PC
                 </span>
               )}
+              {combatant.isHazard && (
+                <span className="font-display text-[10px] font-bold uppercase tracking-[0.06em] text-[#7A5412] shrink-0">
+                  HZD
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0 tabular text-xs">
+              {combatant.hardness !== undefined && (
+                <span title="Hardness" className="text-[11px] text-[#7A5412]">
+                  HDN <strong className="font-semibold">{combatant.hardness}</strong>
+                </span>
+              )}
+              <span title="Armor Class" className="text-[#69655D]">
+                AC <strong className="text-[#1A1918] font-semibold">{combatant.ac}</strong>
+              </span>
+
+              {editingHp ? (
+                <form onSubmit={applyHpChange} className="inline-flex">
+                  <input
+                    ref={hpInputRef}
+                    type="text"
+                    value={hpDelta}
+                    onChange={(e) => setHpDelta(e.target.value)}
+                    onBlur={commitHpChange}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        setHpDelta('');
+                        setEditingHp(false);
+                      }
+                    }}
+                    placeholder="-5/+4/t5"
+                    aria-label={`Adjust HP for ${combatant.name}`}
+                    className="w-16 px-1.5 py-0.5 text-xs tabular rounded-[2px] bg-[#FFFFFF] border border-[#1A1918] text-[#1A1918] placeholder:text-[#969187] focus:outline-none"
+                  />
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setEditingHp(true)}
+                  title="Click to adjust HP (-5 damage, +4 heal, t5 temp HP, or exact)"
+                  className="px-1 py-0.5 -mx-1 rounded-[2px] hover:bg-[#E7E3DA] transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <strong
+                    className={
+                      combatant.hp === 0
+                        ? 'text-[#8C2318]'
+                        : hpPct <= 25
+                        ? 'text-[#8C2318]'
+                        : 'text-[#1A1918]'
+                    }
+                  >
+                    {combatant.hp}
+                  </strong>
+                  <span className="text-[#78746B]">/{combatant.maxHp}</span>
+                  {combatant.tempHp > 0 && (
+                    <span className="ml-1 text-[#243B5A] font-semibold">+{combatant.tempHp}t</span>
+                  )}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Slim integrated HP bar + hover-revealed row actions */}
+          <div className="mt-1.5 flex items-center gap-2">
+            <div className="flex-1 h-1 bg-[#E5E1D8] overflow-hidden">
+              <div
+                className={`h-full transition-all duration-150 ${
+                  hpPct > 50 ? 'bg-[#2C523D]' : hpPct > 25 ? 'bg-[#B07A12]' : 'bg-[#8C2318]'
+                }`}
+                style={{ width: `${hpPct}%` }}
+              />
+            </div>
+
+            {combatant.hp === 0 && (
+              <span className="text-[10px] font-bold uppercase tracking-[0.05em] text-[#8C2318] shrink-0">
+                {combatant.isPC ? 'Dying' : 'Down'}
+              </span>
+            )}
+
+            <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
               <button
                 type="button"
-                onClick={() => removeCondition(cond.id)}
-                className="text-[#8A6118] hover:text-[#8C2318] cursor-pointer"
+                onClick={() => setAddingCond((v) => !v)}
+                title="Add Condition"
+                aria-label={`Add condition to ${combatant.name}`}
+                className="p-0.5 text-[#69655D] hover:text-[#1A1918] hover:bg-[#E5E1D8] rounded-[2px] cursor-pointer"
               >
-                <X className="w-2.5 h-2.5" />
+                <Plus className="w-3 h-3" />
               </button>
-            </span>
-          );
-        })}
-
-        {!addingCond ? (
-          <button
-            type="button"
-            onClick={() => setAddingCond(true)}
-            className="text-[11px] text-[#78736A] hover:text-[#1C1B19] px-1.5 py-0.5 rounded-[2px] border border-dashed border-[#D6D0C4] hover:border-[#78736A] transition-colors cursor-pointer"
-          >
-            + Condition
-          </button>
-        ) : (
-          <form onSubmit={handleAddCondition} className="w-full mt-1 flex flex-wrap items-center gap-1">
-            <select
-              value={condName}
-              onChange={(e) => {
-                setCondName(e.target.value);
-                const preset = COMMON_CONDITIONS.find((c) => c.name === e.target.value);
-                setCondVal(preset?.valued ? '1' : '');
-              }}
-              className="text-xs rounded-sm bg-[#FFFFFF] border border-[#D6D0C4] text-[#1C1B19] px-1.5 py-1 focus:outline-none focus:border-[#1C1B19]"
-            >
-              {COMMON_CONDITIONS.map((c) => (
-                <option key={c.name} value={c.name}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            <input
-              type="number"
-              min="1"
-              value={condVal}
-              onChange={(e) => setCondVal(e.target.value)}
-              placeholder="Val"
-              className="w-11 text-xs tabular rounded-sm bg-[#FFFFFF] border border-[#D6D0C4] text-[#1C1B19] px-1.5 py-1"
-            />
-            <input
-              type="number"
-              min="1"
-              value={condRounds}
-              onChange={(e) => setCondRounds(e.target.value)}
-              placeholder="Rnds"
-              className="w-12 text-xs tabular rounded-sm bg-[#FFFFFF] border border-[#D6D0C4] text-[#1C1B19] px-1.5 py-1"
-            />
-            <button
-              type="submit"
-              className="p-1 rounded-sm bg-[#1C1B19] hover:bg-[#3A3834] text-[#FAF9F6] cursor-pointer"
-            >
-              <Check className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setAddingCond(false)}
-              className="p-1 rounded-sm bg-[#ECE8DF] hover:bg-[#D6D0C4] text-[#57534C] cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </form>
-        )}
+              <button
+                type="button"
+                onClick={() => onRemove(combatant.instanceId)}
+                title="Remove from Initiative"
+                aria-label={`Remove ${combatant.name}`}
+                className="p-0.5 text-[#69655D] hover:text-[#8C2318] hover:bg-[#F5E4E1] rounded-[2px] cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
+
+      {/* Conditions row: rendered only when conditions exist or user is adding one */}
+      {showSecondLine && (
+        <div className="mt-1.5 pl-[42px] flex flex-wrap items-center gap-1">
+          {combatant.conditions.map((cond) => {
+            const matchedRule = lookupRuleTerm(cond.name, rulesMap);
+            return (
+              <span
+                key={cond.id}
+                onMouseEnter={matchedRule ? (e) => onHoverRule(matchedRule, e, 0) : undefined}
+                onMouseLeave={matchedRule ? onLeaveRule : undefined}
+                className="inline-flex items-center gap-1 px-1.5 py-[1px] rounded-[2px] text-[11px] bg-[#F7EEDB] border border-[#D4BC8B] text-[#66460F]"
+              >
+                <button
+                  type="button"
+                  onClick={() => matchedRule && onPinRule(matchedRule)}
+                  className="font-medium hover:underline cursor-pointer"
+                >
+                  {cond.name}
+                  {cond.value ? ` ${cond.value}` : ''}
+                </button>
+                {cond.value !== null && (
+                  <button
+                    type="button"
+                    onClick={() => adjustConditionValue(cond.id, -1)}
+                    title="Decrease value"
+                    className="text-[10px] px-0.5 text-[#7A5412] hover:text-[#1A1918] cursor-pointer"
+                  >
+                    −
+                  </button>
+                )}
+                {cond.rounds !== null && (
+                  <span className="tabular text-[10px] text-[#7A5412] border-l border-[#D4BC8B] pl-1">
+                    {cond.rounds}r
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => removeCondition(cond.id)}
+                  aria-label={`Remove ${cond.name}`}
+                  className="text-[#7A5412] hover:text-[#8C2318] cursor-pointer"
+                >
+                  <X className="w-2.5 h-2.5" />
+                </button>
+              </span>
+            );
+          })}
+
+          {addingCond && (
+            <form onSubmit={handleAddCondition} className="w-full mt-1 flex flex-wrap items-center gap-1">
+              <select
+                value={condName}
+                onChange={(e) => {
+                  setCondName(e.target.value);
+                  const preset = COMMON_CONDITIONS.find((c) => c.name === e.target.value);
+                  setCondVal(preset?.valued ? '1' : '');
+                }}
+                className="text-xs rounded-[2px] bg-[#FFFFFF] border border-[#CFCBC2] text-[#1A1918] px-1.5 py-0.5 focus:outline-none focus:border-[#1A1918]"
+              >
+                {COMMON_CONDITIONS.map((c) => (
+                  <option key={c.name} value={c.name}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="number"
+                min="1"
+                value={condVal}
+                onChange={(e) => setCondVal(e.target.value)}
+                placeholder="Val"
+                className="w-10 text-xs tabular rounded-[2px] bg-[#FFFFFF] border border-[#CFCBC2] text-[#1A1918] px-1 py-0.5"
+              />
+              <input
+                type="number"
+                min="1"
+                value={condRounds}
+                onChange={(e) => setCondRounds(e.target.value)}
+                placeholder="Rnds"
+                className="w-11 text-xs tabular rounded-[2px] bg-[#FFFFFF] border border-[#CFCBC2] text-[#1A1918] px-1 py-0.5"
+              />
+              <button
+                type="submit"
+                aria-label="Confirm condition"
+                className="p-1 rounded-[2px] bg-[#1A1918] hover:bg-[#383632] text-[#FAF8F4] cursor-pointer"
+              >
+                <Check className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setAddingCond(false)}
+                aria-label="Cancel condition"
+                className="p-1 rounded-[2px] bg-[#E5E1D8] hover:bg-[#CFCBC2] text-[#524E47] cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </form>
+          )}
+        </div>
+      )}
     </div>
   );
 };

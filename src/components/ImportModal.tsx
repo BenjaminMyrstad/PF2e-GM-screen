@@ -4,23 +4,24 @@ import type { DatasetType } from '../types/pf2e';
 import { auditRulesDataset } from '../utils/pf2eHelpers';
 
 const DATASET_SLOTS: { key: DatasetType; label: string; hint: string }[] = [
-  { key: 'creatures', label: 'Import Creatures JSON', hint: 'creatures.json' },
-  { key: 'hazards', label: 'Import Hazards JSON', hint: 'hazards.json (Simple & Complex)' },
-  { key: 'spells', label: 'Import Spells JSON', hint: 'spells.json (Cantrips, Ranked, Focus)' },
-  { key: 'feats', label: 'Import Feats JSON', hint: 'feats.json (Class, Skill, General)' },
-  { key: 'equipment', label: 'Import Equipment JSON', hint: 'equipment.json (Items & consumables)' },
-  { key: 'tables', label: 'Import GM Tables JSON', hint: 'tables.json (Structured tables)' },
-  { key: 'rules', label: 'Import Rules JSON', hint: 'rules.json (Conditions, actions, traits)' },
-  { key: 'encounters', label: 'Import Encounters JSON', hint: 'encounters.json (Saved encounters)' },
+  { key: 'creatures', label: 'Creatures', hint: 'creatures.json' },
+  { key: 'hazards', label: 'Hazards', hint: 'hazards.json' },
+  { key: 'spells', label: 'Spells', hint: 'spells.json' },
+  { key: 'feats', label: 'Feats', hint: 'feats.json' },
+  { key: 'equipment', label: 'Equipment', hint: 'equipment.json' },
+  { key: 'tables', label: 'GM Tables', hint: 'tables.json' },
+  { key: 'rules', label: 'Rules & Conditions', hint: 'rules.json' },
+  { key: 'encounters', label: 'Encounters', hint: 'encounters.json' },
 ];
 
 export const ImportModal: React.FC<{
   isOpen: boolean;
   onClose: () => void;
+  counts: Record<DatasetType, number>;
   onImportData: (targetType: DatasetType, records: { id: string }[]) => Promise<void>;
   onExportBackup: () => void;
   onResetDatabase: () => Promise<void>;
-}> = ({ isOpen, onClose, onImportData, onExportBackup, onResetDatabase }) => {
+}> = ({ isOpen, onClose, counts, onImportData, onExportBackup, onResetDatabase }) => {
   const [status, setStatus] = useState<{ type: 'ok' | 'warn' | 'err'; msg: string } | null>(null);
   const [auditWarnings, setAuditWarnings] = useState<string[]>([]);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -60,14 +61,14 @@ export const ImportModal: React.FC<{
           type: warnings.length === 0 ? 'ok' : 'warn',
           msg:
             warnings.length === 0
-              ? `Saved ${validRecords.length} ${targetType} from ${file.name} to IndexedDB. Audit passed.`
+              ? `Saved ${validRecords.length} ${targetType} from ${file.name}. Audit passed.`
               : `Saved ${validRecords.length} ${targetType} with ${warnings.length} audit warning(s).`,
         });
       } else {
         setAuditWarnings([]);
         setStatus({
           type: 'ok',
-          msg: `Saved ${validRecords.length} ${targetType} from ${file.name} to IndexedDB.`,
+          msg: `Saved ${validRecords.length} ${targetType} from ${file.name}.`,
         });
       }
     } catch (err) {
@@ -92,43 +93,49 @@ export const ImportModal: React.FC<{
 
   return (
     <div
-      className="fixed inset-0 z-40 bg-[#1C1B19]/40 flex items-center justify-center p-4"
+      className="fixed inset-0 z-40 bg-[#1A1918]/45 flex items-center justify-center p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-sm border border-[#1C1B19]/25 bg-[#FFFFFF] p-5 shadow-[0_16px_48px_rgba(28,27,25,0.18)]"
+        className="w-full max-w-md border border-[#1A1918]/30 border-t-[3px] border-t-[#1A1918] bg-[#FDFCFA] p-5"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between pb-2.5 mb-3 border-b-2 border-[#1C1B19]">
-          <h2 className="font-display text-lg font-bold uppercase tracking-[0.03em] text-[#1C1B19] flex items-center gap-2">
-            <Upload className="w-4 h-4 text-[#8C2318]" /> Manage PF2e Data &amp; Imports
+        <div className="flex items-center justify-between pb-2.5 mb-3 border-b-2 border-[#1A1918]">
+          <h2 className="font-display text-lg font-bold uppercase tracking-[0.03em] text-[#1A1918] flex items-center gap-2">
+            <Upload className="w-4 h-4 text-[#8C2318]" /> Data Library &amp; Imports
           </h2>
           <button
             type="button"
             onClick={onClose}
-            className="text-[#78736A] hover:text-[#1C1B19] cursor-pointer"
+            aria-label="Close"
+            className="text-[#78746B] hover:text-[#1A1918] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <p className="text-xs text-[#57534C] leading-relaxed mb-3">
-          Import normalized JSON files built from Foundry PF2e packs or PDF extracts. All imported
-          records persist locally in IndexedDB and work offline.
+        <p className="text-xs text-[#524E47] leading-relaxed mb-3">
+          Import normalized JSON packs from Foundry PF2e or a PDF scanner. Records persist offline
+          in IndexedDB.
         </p>
 
-        <div className="space-y-2 max-h-[46vh] overflow-y-auto pr-0.5">
+        <div className="divide-y divide-[#E5E1D8] border border-[#CFCBC2] max-h-[46vh] overflow-y-auto">
           {DATASET_SLOTS.map((item) => (
             <label
               key={item.key}
-              className="flex items-center justify-between p-2.5 rounded-sm border border-[#D6D0C4] bg-[#FAF9F6] hover:border-[#1C1B19] cursor-pointer transition-colors"
+              className="flex items-center justify-between px-3 py-2 bg-[#FDFCFA] hover:bg-[#F2F0EB] cursor-pointer transition-colors"
             >
-              <div>
-                <div className="text-sm font-semibold text-[#1C1B19]">{item.label}</div>
-                <div className="text-[11px] text-[#78736A]">{item.hint}</div>
+              <div className="min-w-0">
+                <div className="text-[13px] font-semibold text-[#1A1918] flex items-baseline gap-2">
+                  <span>{item.label}</span>
+                  <span className="text-[11px] font-normal text-[#78746B] tabular">
+                    {counts[item.key]} loaded
+                  </span>
+                </div>
+                <div className="text-[11px] text-[#78746B]">{item.hint}</div>
               </div>
-              <span className="text-xs font-medium px-2.5 py-1 rounded-sm bg-[#1C1B19] text-[#FAF9F6] whitespace-nowrap shrink-0">
-                Choose File
+              <span className="text-xs font-medium px-2.5 py-1 bg-[#1A1918] text-[#FAF8F4] whitespace-nowrap shrink-0">
+                Import
               </span>
               <input
                 type="file"
@@ -142,12 +149,12 @@ export const ImportModal: React.FC<{
 
         {status && (
           <div
-            className={`mt-3.5 p-2.5 rounded-sm text-xs border ${
+            className={`mt-3.5 p-2.5 text-xs border ${
               status.type === 'ok'
-                ? 'bg-[#EFF6F3] border-[#2B5B4C]/30 text-[#2B5B4C]'
+                ? 'bg-[#EEF5F1] border-[#2C523D]/30 text-[#2C523D]'
                 : status.type === 'warn'
-                ? 'bg-[#FAF4E6] border-[#D8BE87] text-[#6B4A10]'
-                : 'bg-[#FBF2F0] border-[#8C2318]/30 text-[#8C2318]'
+                ? 'bg-[#F7EEDB] border-[#D4BC8B] text-[#66460F]'
+                : 'bg-[#F5E4E1] border-[#8C2318]/30 text-[#8C2318]'
             }`}
           >
             <div className="flex items-center gap-2">
@@ -171,20 +178,20 @@ export const ImportModal: React.FC<{
           </div>
         )}
 
-        <div className="mt-4 pt-3 border-t border-[#E0DBD1] flex items-center justify-between gap-2">
+        <div className="mt-4 pt-3 border-t border-[#DDD9D0] flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={onExportBackup}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-[#FAF9F6] hover:bg-[#EFECE4] border border-[#D6D0C4] text-xs font-medium text-[#1C1B19] cursor-pointer whitespace-nowrap"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-[#F2F0EB] hover:bg-[#E5E1D8] border border-[#CFCBC2] text-xs font-medium text-[#1A1918] cursor-pointer whitespace-nowrap"
           >
-            <Download className="w-3.5 h-3.5 text-[#273E63]" /> Export Encounters
+            <Download className="w-3.5 h-3.5 text-[#243B5A]" /> Export Encounters
           </button>
 
           {!confirmReset ? (
             <button
               type="button"
               onClick={() => setConfirmReset(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-[#FFFFFF] hover:bg-[#FBF2F0] border border-[#D6D0C4] hover:border-[#8C2318]/40 text-xs font-medium text-[#57534C] hover:text-[#8C2318] cursor-pointer whitespace-nowrap"
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-[#FDFCFA] hover:bg-[#F5E4E1] border border-[#CFCBC2] hover:border-[#8C2318]/40 text-xs font-medium text-[#524E47] hover:text-[#8C2318] cursor-pointer whitespace-nowrap"
             >
               <RotateCcw className="w-3.5 h-3.5" /> Reset Data
             </button>
@@ -193,14 +200,14 @@ export const ImportModal: React.FC<{
               <button
                 type="button"
                 onClick={handleReset}
-                className="px-2.5 py-1.5 rounded-sm bg-[#8C2318] hover:bg-[#701B12] text-[#FAF9F6] text-xs font-semibold cursor-pointer whitespace-nowrap"
+                className="px-2.5 py-1.5 bg-[#8C2318] hover:bg-[#701B12] text-[#FAF8F4] text-xs font-semibold cursor-pointer whitespace-nowrap"
               >
                 Confirm Reset
               </button>
               <button
                 type="button"
                 onClick={() => setConfirmReset(false)}
-                className="px-2 py-1.5 rounded-sm bg-[#ECE8DF] text-[#57534C] text-xs font-medium cursor-pointer"
+                className="px-2.5 py-1.5 bg-[#E5E1D8] text-[#524E47] text-xs font-medium cursor-pointer"
               >
                 Cancel
               </button>

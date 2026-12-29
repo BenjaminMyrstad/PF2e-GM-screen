@@ -1,15 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BookOpen,
   Check,
   ChevronDown,
   ChevronRight,
+  Database,
   FolderOpen,
-  Plus,
   RotateCcw,
   Search,
   Table2,
-  Upload,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -64,6 +62,26 @@ import type {
   TooltipTarget,
 } from './types/pf2e';
 import { buildSearchIndex, rollD20 } from './utils/pf2eHelpers';
+
+function estimateCardWeight(item: PinnedItem): number {
+  switch (item.type) {
+    case 'table':
+      return 6;
+    case 'creature':
+      return 5;
+    case 'hazard':
+      return 5;
+    case 'spell':
+      return 3;
+    case 'feat':
+      return 2.5;
+    case 'equipment':
+      return 2;
+    case 'rule':
+    default:
+      return 2;
+  }
+}
 
 export default function App() {
   const [creatures, setCreatures] = useState<Creature[]>(INITIAL_CREATURES);
@@ -171,6 +189,20 @@ export default function App() {
   const tablesMap = useMemo(() => new Map(tables.map((t) => [t.id, t])), [tables]);
   const rulesByIdMap = useMemo(() => new Map(rules.map((r) => [r.id, r])), [rules]);
 
+  const datasetCounts: Record<DatasetType, number> = useMemo(
+    () => ({
+      creatures: creatures.length,
+      hazards: hazards.length,
+      spells: spells.length,
+      feats: feats.length,
+      equipment: equipment.length,
+      tables: tables.length,
+      rules: rules.length,
+      encounters: encounters.length,
+    }),
+    [creatures, hazards, spells, feats, equipment, tables, rules, encounters]
+  );
+
   const activeEncounter = useMemo(
     () => (activeEncounterId ? encounters.find((e) => e.id === activeEncounterId) ?? null : null),
     [activeEncounterId, encounters]
@@ -229,6 +261,26 @@ export default function App() {
     () => [...combatants].sort((a, b) => b.initiative - a.initiative),
     [combatants]
   );
+
+  // Pack pinned cards into two balanced vertical columns on wide screens to avoid dead vertical voids
+  const [leftColPins, rightColPins] = useMemo(() => {
+    const left: PinnedItem[] = [];
+    const right: PinnedItem[] = [];
+    let leftWeight = 0;
+    let rightWeight = 0;
+
+    for (const item of pinned) {
+      const weight = estimateCardWeight(item);
+      if (leftWeight <= rightWeight) {
+        left.push(item);
+        leftWeight += weight;
+      } else {
+        right.push(item);
+        rightWeight += weight;
+      }
+    }
+    return [left, right];
+  }, [pinned]);
 
   const pinItem = useCallback((type: PinType, record: { id: string }) => {
     const pinId = `${type}:${record.id}`;
@@ -568,52 +620,216 @@ export default function App() {
     }, 240);
   }, [cancelTooltipClose]);
 
+  const renderPinnedCard = (item: PinnedItem) => {
+    if (item.type === 'creature') {
+      const creature = creaturesMap.get(item.id);
+      if (!creature) return null;
+      return (
+        <CreatureCard
+          key={item.pinId}
+          creature={creature}
+          isHighlighted={highlightedId === item.pinId}
+          onUnpin={() => unpinItem(item.pinId)}
+          onAddToInitiative={addCreatureToInitiative}
+          rulesMap={rulesMap}
+          onHoverRule={handleHoverRule}
+          onLeaveRule={handleLeaveRule}
+          onPinRule={handlePinRule}
+        />
+      );
+    }
+
+    if (item.type === 'hazard') {
+      const hazard = hazardsMap.get(item.id);
+      if (!hazard) return null;
+      return (
+        <HazardCard
+          key={item.pinId}
+          hazard={hazard}
+          isHighlighted={highlightedId === item.pinId}
+          onUnpin={() => unpinItem(item.pinId)}
+          onAddToInitiative={addHazardToInitiative}
+          rulesMap={rulesMap}
+          onHoverRule={handleHoverRule}
+          onLeaveRule={handleLeaveRule}
+          onPinRule={handlePinRule}
+        />
+      );
+    }
+
+    if (item.type === 'spell') {
+      const spell = spellsMap.get(item.id);
+      if (!spell) return null;
+      return (
+        <SpellCard
+          key={item.pinId}
+          spell={spell}
+          onUnpin={() => unpinItem(item.pinId)}
+          rulesMap={rulesMap}
+          onHoverRule={handleHoverRule}
+          onLeaveRule={handleLeaveRule}
+          onPinRule={handlePinRule}
+        />
+      );
+    }
+
+    if (item.type === 'feat') {
+      const feat = featsMap.get(item.id);
+      if (!feat) return null;
+      return (
+        <FeatCard
+          key={item.pinId}
+          feat={feat}
+          onUnpin={() => unpinItem(item.pinId)}
+          rulesMap={rulesMap}
+          onHoverRule={handleHoverRule}
+          onLeaveRule={handleLeaveRule}
+          onPinRule={handlePinRule}
+        />
+      );
+    }
+
+    if (item.type === 'equipment') {
+      const eq = equipmentMap.get(item.id);
+      if (!eq) return null;
+      return (
+        <EquipmentCard
+          key={item.pinId}
+          item={eq}
+          onUnpin={() => unpinItem(item.pinId)}
+          rulesMap={rulesMap}
+          onHoverRule={handleHoverRule}
+          onLeaveRule={handleLeaveRule}
+          onPinRule={handlePinRule}
+        />
+      );
+    }
+
+    if (item.type === 'table') {
+      const table = tablesMap.get(item.id);
+      if (!table) return null;
+      return (
+        <TableCard
+          key={item.pinId}
+          table={table}
+          onUnpin={() => unpinItem(item.pinId)}
+          rulesMap={rulesMap}
+          onHoverRule={handleHoverRule}
+          onLeaveRule={handleLeaveRule}
+          onPinRule={handlePinRule}
+        />
+      );
+    }
+
+    const rule = rulesByIdMap.get(item.id);
+    if (!rule) return null;
+    return (
+      <RuleCard
+        key={item.pinId}
+        rule={rule}
+        onUnpin={() => unpinItem(item.pinId)}
+        rulesMap={rulesMap}
+        onHoverRule={handleHoverRule}
+        onLeaveRule={handleLeaveRule}
+        onPinRule={handlePinRule}
+      />
+    );
+  };
+
   return (
-    <div className="h-screen w-screen overflow-hidden bg-[#F6F4EE] text-[#1C1B19] flex flex-col font-body">
-      {/* Top Header Bar: 3 clean single-line zones */}
-      <header className="h-12 shrink-0 border-b border-[#D6D0C4] bg-[#FFFFFF] px-4 flex items-center justify-between gap-6">
-        <h1 className="font-display text-xl font-bold uppercase tracking-[0.04em] text-[#1C1B19] whitespace-nowrap shrink-0">
+    <div className="h-screen w-screen overflow-hidden bg-[#EDECE8] text-[#1A1918] flex flex-col font-body">
+      {/* Unified Single-Row Top Command Bar */}
+      <header className="h-11 shrink-0 border-b border-[#CFCBC2] bg-[#FDFCFA] px-4 flex items-center justify-between gap-6">
+        <h1 className="font-display text-lg font-bold uppercase tracking-[0.04em] text-[#1A1918] whitespace-nowrap shrink-0">
           PF2e GM Screen
         </h1>
 
         <button
           type="button"
           onClick={() => setSearchOpen(true)}
-          className="flex-1 max-w-md flex items-center justify-between gap-3 px-3 py-1.5 rounded-sm bg-[#F6F4EE] hover:bg-[#EFECE4] border border-[#D6D0C4] text-[#57534C] text-xs transition-colors cursor-pointer min-w-0"
+          className="flex-1 max-w-md flex items-center justify-between gap-3 px-2.5 py-1 bg-[#F2F0EB] hover:bg-[#E7E4DC] border border-[#CFCBC2] text-[#524E47] text-xs transition-colors cursor-pointer min-w-0"
         >
           <span className="flex items-center gap-2 truncate">
-            <Search className="w-3.5 h-3.5 text-[#78736A] shrink-0" />
+            <Search className="w-3.5 h-3.5 text-[#78746B] shrink-0" />
             <span className="truncate">Search creatures, spells, feats, items, hazards...</span>
           </span>
-          <kbd className="text-[10px] font-semibold px-1.5 py-0.5 rounded-[2px] bg-[#FFFFFF] text-[#57534C] border border-[#D6D0C4] shrink-0 whitespace-nowrap">
+          <kbd className="text-[10px] font-semibold px-1.5 py-[1px] bg-[#FDFCFA] text-[#524E47] border border-[#CFCBC2] shrink-0 whitespace-nowrap">
             Ctrl K
           </kbd>
         </button>
 
-        <button
-          type="button"
-          onClick={() => setImportOpen(true)}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-[#FFFFFF] hover:bg-[#F6F4EE] border border-[#D6D0C4] text-xs font-medium text-[#1C1B19] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-        >
-          <Upload className="w-3.5 h-3.5 text-[#8C2318]" />
-          <span className="hidden sm:inline">Import JSON</span>
-        </button>
+        <nav className="flex items-center gap-4 shrink-0 text-xs font-medium text-[#524E47]">
+          <button
+            type="button"
+            onClick={() => setEncountersOpen(true)}
+            className="flex items-center gap-1.5 hover:text-[#1A1918] transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <FolderOpen className="w-3.5 h-3.5 text-[#8C2318]" />
+            <span>Encounters</span>
+          </button>
+
+          <div className="relative" ref={tablesMenuRef}>
+            <button
+              type="button"
+              onClick={() => setTablesMenuOpen((v) => !v)}
+              className="flex items-center gap-1.5 hover:text-[#1A1918] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Table2 className="w-3.5 h-3.5 text-[#243B5A]" />
+              <span>GM Tables</span>
+              <ChevronDown className="w-3 h-3 text-[#78746B]" />
+            </button>
+
+            {tablesMenuOpen && (
+              <div className="absolute right-0 mt-2 w-64 border border-[#1A1918]/25 bg-[#FDFCFA] shadow-[0_8px_24px_rgba(26,25,24,0.14)] z-30 py-1">
+                {tables.map((t) => {
+                  const isPinned = pinned.some((p) => p.pinId === `table:${t.id}`);
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => toggleTablePin(t)}
+                      className="w-full px-3 py-1.5 text-left text-xs flex items-center justify-between gap-2 hover:bg-[#F2F0EB] transition-colors cursor-pointer"
+                    >
+                      <span
+                        className={isPinned ? 'font-semibold text-[#1A1918]' : 'text-[#524E47]'}
+                      >
+                        {t.name}
+                      </span>
+                      {isPinned && <Check className="w-3.5 h-3.5 text-[#2C523D] shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setImportOpen(true)}
+            title="Manage Data Library & JSON Imports"
+            className="flex items-center gap-1.5 hover:text-[#1A1918] transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <Database className="w-3.5 h-3.5 text-[#69655D]" />
+            <span className="hidden sm:inline">Data</span>
+          </button>
+        </nav>
       </header>
 
       {/* Full-Bleed Split Workspace */}
       <main className="flex-1 flex flex-col lg:flex-row overflow-hidden">
-        {/* LEFT PANE: Docked Initiative Tracker */}
-        <aside className="w-full lg:w-[350px] xl:w-[380px] shrink-0 border-b lg:border-b-0 lg:border-r border-[#D6D0C4] bg-[#FFFFFF] flex flex-col max-h-[42vh] lg:max-h-none">
-          <div className="px-3.5 py-2.5 border-b border-[#D6D0C4] bg-[#FAF9F6] flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="font-display text-sm font-bold uppercase tracking-[0.05em] text-[#1C1B19] tabular whitespace-nowrap">
+        {/* LEFT PANE: High-Density Initiative Tracker */}
+        <aside className="w-full lg:w-[330px] xl:w-[360px] shrink-0 border-b lg:border-b-0 lg:border-r border-[#CFCBC2] bg-[#FDFCFA] flex flex-col max-h-[40vh] lg:max-h-none">
+          <div className="px-3 py-2 border-b border-[#CFCBC2] bg-[#F5F4F0] flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <span className="font-display text-sm font-bold uppercase tracking-[0.05em] text-[#1A1918] tabular whitespace-nowrap">
                 Round {round}
               </span>
               <button
                 type="button"
                 onClick={() => setRound(1)}
                 title="Reset Round Counter"
-                className="p-1 text-[#78736A] hover:text-[#1C1B19] cursor-pointer"
+                aria-label="Reset round counter"
+                className="p-1 text-[#78746B] hover:text-[#1A1918] cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3" />
               </button>
@@ -622,24 +838,15 @@ export default function App() {
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => setEncountersOpen(true)}
-                title="Open Saved Encounters"
-                className="flex items-center gap-1 px-2 py-1 rounded-sm bg-[#FFFFFF] hover:bg-[#F6F4EE] text-[#1C1B19] text-xs font-medium border border-[#D6D0C4] transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <FolderOpen className="w-3.5 h-3.5 text-[#8C2318]" />
-                <span className="hidden sm:inline">Encounters</span>
-              </button>
-              <button
-                type="button"
                 onClick={() => setAddingPC((v) => !v)}
-                className="flex items-center gap-1 px-2 py-1 rounded-sm bg-[#FFFFFF] hover:bg-[#EFF6F3] text-[#2B5B4C] text-xs font-medium border border-[#D6D0C4] hover:border-[#2B5B4C]/40 transition-colors cursor-pointer whitespace-nowrap"
+                className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-[#2C523D] hover:bg-[#E5EEE9] transition-colors cursor-pointer whitespace-nowrap"
               >
                 <UserPlus className="w-3.5 h-3.5" /> PC
               </button>
               <button
                 type="button"
                 onClick={nextTurn}
-                className="flex items-center gap-1 px-3 py-1 rounded-sm bg-[#8C2318] hover:bg-[#701B12] text-[#FAF9F6] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                className="flex items-center gap-1 px-3 py-1 bg-[#8C2318] hover:bg-[#701B12] text-[#FAF8F4] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
               >
                 Next Turn <ChevronRight className="w-3.5 h-3.5" />
               </button>
@@ -647,13 +854,13 @@ export default function App() {
           </div>
 
           {activeEncounter && (
-            <div className="px-3.5 py-2 bg-[#FAF4E6]/75 border-b border-[#E0DBD1] text-xs flex items-start justify-between gap-2">
+            <div className="px-3 py-2 bg-[#F7EEDB]/70 border-b border-[#DDD9D0] text-xs flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <div className="font-display font-bold uppercase tracking-[0.04em] text-[#6B4A10] leading-tight">
+                <div className="font-display font-bold uppercase tracking-[0.04em] text-[#66460F] leading-tight">
                   {activeEncounter.name}
                 </div>
                 {activeEncounter.notes && (
-                  <p className="text-[11px] text-[#57534C] leading-snug mt-0.5">
+                  <p className="text-[11px] text-[#524E47] leading-snug mt-0.5">
                     {activeEncounter.notes}
                   </p>
                 )}
@@ -662,7 +869,8 @@ export default function App() {
                 type="button"
                 onClick={() => setActiveEncounterId(null)}
                 title="Dismiss encounter banner"
-                className="text-[#8A6118] hover:text-[#1C1B19] p-0.5 cursor-pointer shrink-0"
+                aria-label="Dismiss encounter banner"
+                className="text-[#7A5412] hover:text-[#1A1918] p-0.5 cursor-pointer shrink-0"
               >
                 <X className="w-3 h-3" />
               </button>
@@ -672,7 +880,7 @@ export default function App() {
           {addingPC && (
             <form
               onSubmit={handleAddPC}
-              className="px-3.5 py-2.5 bg-[#F6F4EE] border-b border-[#D6D0C4] grid grid-cols-4 gap-1.5 items-center text-xs"
+              className="px-3 py-2.5 bg-[#F2F0EB] border-b border-[#CFCBC2] grid grid-cols-4 gap-1.5 items-center text-xs"
             >
               <input
                 type="text"
@@ -681,7 +889,7 @@ export default function App() {
                 placeholder="PC Name"
                 value={pcForm.name}
                 onChange={(e) => setPcForm({ ...pcForm, name: e.target.value })}
-                className="col-span-4 w-full px-2 py-1.5 rounded-sm bg-[#FFFFFF] border border-[#D6D0C4] text-[#1C1B19] placeholder:text-[#9E988E] focus:outline-none focus:border-[#1C1B19]"
+                className="col-span-4 w-full px-2 py-1 bg-[#FFFFFF] border border-[#CFCBC2] text-[#1A1918] placeholder:text-[#969187] focus:outline-none focus:border-[#1A1918]"
               />
               <input
                 type="number"
@@ -689,7 +897,7 @@ export default function App() {
                 placeholder="Init"
                 value={pcForm.init}
                 onChange={(e) => setPcForm({ ...pcForm, init: e.target.value })}
-                className="w-full tabular px-2 py-1 rounded-sm bg-[#FFFFFF] border border-[#D6D0C4] text-[#1C1B19] placeholder:text-[#9E988E] focus:outline-none focus:border-[#1C1B19]"
+                className="w-full tabular px-2 py-1 bg-[#FFFFFF] border border-[#CFCBC2] text-[#1A1918] placeholder:text-[#969187] focus:outline-none focus:border-[#1A1918]"
               />
               <input
                 type="number"
@@ -697,7 +905,7 @@ export default function App() {
                 placeholder="HP"
                 value={pcForm.hp}
                 onChange={(e) => setPcForm({ ...pcForm, hp: e.target.value })}
-                className="w-full tabular px-2 py-1 rounded-sm bg-[#FFFFFF] border border-[#D6D0C4] text-[#1C1B19] placeholder:text-[#9E988E] focus:outline-none focus:border-[#1C1B19]"
+                className="w-full tabular px-2 py-1 bg-[#FFFFFF] border border-[#CFCBC2] text-[#1A1918] placeholder:text-[#969187] focus:outline-none focus:border-[#1A1918]"
               />
               <input
                 type="number"
@@ -705,11 +913,11 @@ export default function App() {
                 placeholder="AC"
                 value={pcForm.ac}
                 onChange={(e) => setPcForm({ ...pcForm, ac: e.target.value })}
-                className="w-full tabular px-2 py-1 rounded-sm bg-[#FFFFFF] border border-[#D6D0C4] text-[#1C1B19] placeholder:text-[#9E988E] focus:outline-none focus:border-[#1C1B19]"
+                className="w-full tabular px-2 py-1 bg-[#FFFFFF] border border-[#CFCBC2] text-[#1A1918] placeholder:text-[#969187] focus:outline-none focus:border-[#1A1918]"
               />
               <button
                 type="submit"
-                className="h-[26px] rounded-sm bg-[#2B5B4C] hover:bg-[#21473B] text-[#FAF9F6] font-semibold cursor-pointer"
+                className="h-[26px] bg-[#2C523D] hover:bg-[#224030] text-[#FAF8F4] font-semibold cursor-pointer"
               >
                 Add
               </button>
@@ -718,9 +926,10 @@ export default function App() {
 
           <div className="flex-1 overflow-y-auto">
             {sortedCombatants.length === 0 ? (
-              <div className="text-center py-10 px-4 text-xs text-[#78736A]">
+              <div className="text-center py-10 px-4 text-xs text-[#69655D]">
                 No combatants in initiative. Press{' '}
-                <strong className="text-[#1C1B19]">Ctrl+K</strong> to search creatures or add a PC.
+                <strong className="text-[#1A1918]">Ctrl+K</strong> to add creatures or click{' '}
+                <strong className="text-[#1A1918]">+ PC</strong>.
               </div>
             ) : (
               sortedCombatants.map((c) => (
@@ -742,211 +951,45 @@ export default function App() {
           </div>
         </aside>
 
-        {/* RIGHT PANE: Pinned Statblocks & Reference Workspace */}
-        <section className="flex-1 overflow-y-auto bg-[#F6F4EE] p-4 lg:p-6">
-          <div className="flex flex-wrap items-center justify-between mb-4 pb-2.5 border-b border-[#D6D0C4] gap-3">
-            <div className="flex items-baseline gap-2.5 text-xs text-[#57534C]">
-              <span className="flex items-center gap-1.5 font-display text-sm font-bold uppercase tracking-[0.06em] text-[#1C1B19] whitespace-nowrap">
-                <BookOpen className="w-3.5 h-3.5 text-[#8C2318]" />
-                Active Reference Desk
-              </span>
-              <span className="tabular text-[#78736A]">({pinned.length})</span>
-              <span className="hidden xl:inline text-[#C8C2B6]" aria-hidden="true">
-                ·
-              </span>
-              <span className="hidden xl:inline tabular text-[#78736A]">
-                {creatures.length} creatures · {hazards.length} hazards · {spells.length} spells ·{' '}
-                {feats.length} feats · {equipment.length} items · {rules.length} rules
-              </span>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <div className="relative" ref={tablesMenuRef}>
-                <button
-                  type="button"
-                  onClick={() => setTablesMenuOpen((v) => !v)}
-                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-[#FFFFFF] hover:bg-[#FAF9F6] border border-[#D6D0C4] text-xs font-medium text-[#1C1B19] transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <Table2 className="w-3.5 h-3.5 text-[#273E63]" />
-                  <span>GM Tables</span>
-                  <ChevronDown className="w-3 h-3 text-[#78736A]" />
-                </button>
-
-                {tablesMenuOpen && (
-                  <div className="absolute right-0 mt-1.5 w-64 rounded-sm border border-[#1C1B19]/20 bg-[#FFFFFF] shadow-[0_10px_28px_rgba(28,27,25,0.14)] z-30 py-1">
-                    <div className="px-3 py-1.5 border-b border-[#ECE8DF] text-[10px] font-bold uppercase tracking-wider text-[#78736A]">
-                      Quick-Pin GM Screen Tables
-                    </div>
-                    {tables.map((t) => {
-                      const isPinned = pinned.some((p) => p.pinId === `table:${t.id}`);
-                      return (
-                        <button
-                          key={t.id}
-                          type="button"
-                          onClick={() => toggleTablePin(t)}
-                          className="w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 hover:bg-[#F6F4EE] transition-colors cursor-pointer"
-                        >
-                          <span
-                            className={isPinned ? 'font-semibold text-[#1C1B19]' : 'text-[#57534C]'}
-                          >
-                            {t.name}
-                          </span>
-                          {isPinned && <Check className="w-3.5 h-3.5 text-[#2B5B4C] shrink-0" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setSearchOpen(true)}
-                className="flex items-center gap-1 text-xs font-medium text-[#8C2318] hover:text-[#701B12] cursor-pointer whitespace-nowrap"
-              >
-                <Plus className="w-3.5 h-3.5" /> Pin Reference
-              </button>
-            </div>
-          </div>
-
+        {/* RIGHT PANE: Tightly Packed Masonry Reference Desk */}
+        <section className="flex-1 overflow-y-auto bg-[#EDECE8] p-4">
           {pinned.length === 0 ? (
-            <div className="h-64 rounded-sm border border-dashed border-[#D6D0C4] bg-[#FAF9F6] flex flex-col items-center justify-center text-center p-6">
-              <p className="font-display text-lg font-bold uppercase tracking-[0.03em] text-[#1C1B19] mb-1">
-                Your reference desk is clear
+            <div className="h-64 border border-[#CFCBC2] bg-[#FDFCFA] flex flex-col items-center justify-center text-center p-6">
+              <p className="font-display text-lg font-bold uppercase tracking-[0.03em] text-[#1A1918] mb-1">
+                No references pinned
               </p>
-              <p className="text-xs text-[#78736A] mb-4">
+              <p className="text-xs text-[#69655D] mb-4">
                 Press{' '}
-                <kbd className="font-semibold px-1.5 py-0.5 rounded-[2px] bg-[#FFFFFF] border border-[#D6D0C4] text-[#1C1B19]">
+                <kbd className="font-semibold px-1.5 py-0.5 bg-[#F2F0EB] border border-[#CFCBC2] text-[#1A1918]">
                   Ctrl+K
                 </kbd>{' '}
-                to pin statblocks, spells, feats, items, hazards, or GM tables.
+                to pin creatures, spells, feats, items, hazards, or GM tables.
               </p>
               <button
                 type="button"
                 onClick={() => setSearchOpen(true)}
-                className="px-3.5 py-1.5 rounded-sm bg-[#1C1B19] hover:bg-[#3A3834] text-[#FAF9F6] text-xs font-medium cursor-pointer"
+                className="px-3.5 py-1.5 bg-[#1A1918] hover:bg-[#383632] text-[#FAF8F4] text-xs font-medium cursor-pointer"
               >
-                Open Search
+                Search Library
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
-              {pinned.map((item) => {
-                if (item.type === 'creature') {
-                  const creature = creaturesMap.get(item.id);
-                  if (!creature) return null;
-                  return (
-                    <CreatureCard
-                      key={item.pinId}
-                      creature={creature}
-                      isHighlighted={highlightedId === item.pinId}
-                      onUnpin={() => unpinItem(item.pinId)}
-                      onAddToInitiative={addCreatureToInitiative}
-                      rulesMap={rulesMap}
-                      onHoverRule={handleHoverRule}
-                      onLeaveRule={handleLeaveRule}
-                      onPinRule={handlePinRule}
-                    />
-                  );
-                }
+            <>
+              {/* Single-column stack on narrower viewports */}
+              <div className="flex flex-col gap-4 xl:hidden">
+                {pinned.map((item) => renderPinnedCard(item))}
+              </div>
 
-                if (item.type === 'hazard') {
-                  const hazard = hazardsMap.get(item.id);
-                  if (!hazard) return null;
-                  return (
-                    <HazardCard
-                      key={item.pinId}
-                      hazard={hazard}
-                      isHighlighted={highlightedId === item.pinId}
-                      onUnpin={() => unpinItem(item.pinId)}
-                      onAddToInitiative={addHazardToInitiative}
-                      rulesMap={rulesMap}
-                      onHoverRule={handleHoverRule}
-                      onLeaveRule={handleLeaveRule}
-                      onPinRule={handlePinRule}
-                    />
-                  );
-                }
-
-                if (item.type === 'spell') {
-                  const spell = spellsMap.get(item.id);
-                  if (!spell) return null;
-                  return (
-                    <SpellCard
-                      key={item.pinId}
-                      spell={spell}
-                      onUnpin={() => unpinItem(item.pinId)}
-                      rulesMap={rulesMap}
-                      onHoverRule={handleHoverRule}
-                      onLeaveRule={handleLeaveRule}
-                      onPinRule={handlePinRule}
-                    />
-                  );
-                }
-
-                if (item.type === 'feat') {
-                  const feat = featsMap.get(item.id);
-                  if (!feat) return null;
-                  return (
-                    <FeatCard
-                      key={item.pinId}
-                      feat={feat}
-                      onUnpin={() => unpinItem(item.pinId)}
-                      rulesMap={rulesMap}
-                      onHoverRule={handleHoverRule}
-                      onLeaveRule={handleLeaveRule}
-                      onPinRule={handlePinRule}
-                    />
-                  );
-                }
-
-                if (item.type === 'equipment') {
-                  const eq = equipmentMap.get(item.id);
-                  if (!eq) return null;
-                  return (
-                    <EquipmentCard
-                      key={item.pinId}
-                      item={eq}
-                      onUnpin={() => unpinItem(item.pinId)}
-                      rulesMap={rulesMap}
-                      onHoverRule={handleHoverRule}
-                      onLeaveRule={handleLeaveRule}
-                      onPinRule={handlePinRule}
-                    />
-                  );
-                }
-
-                if (item.type === 'table') {
-                  const table = tablesMap.get(item.id);
-                  if (!table) return null;
-                  return (
-                    <TableCard
-                      key={item.pinId}
-                      table={table}
-                      onUnpin={() => unpinItem(item.pinId)}
-                      rulesMap={rulesMap}
-                      onHoverRule={handleHoverRule}
-                      onLeaveRule={handleLeaveRule}
-                      onPinRule={handlePinRule}
-                    />
-                  );
-                }
-
-                const rule = rulesByIdMap.get(item.id);
-                if (!rule) return null;
-                return (
-                  <RuleCard
-                    key={item.pinId}
-                    rule={rule}
-                    onUnpin={() => unpinItem(item.pinId)}
-                    rulesMap={rulesMap}
-                    onHoverRule={handleHoverRule}
-                    onLeaveRule={handleLeaveRule}
-                    onPinRule={handlePinRule}
-                  />
-                );
-              })}
-            </div>
+              {/* Balanced 2-column masonry stack on wide desktop screens */}
+              <div className="hidden xl:grid xl:grid-cols-2 gap-4 items-start">
+                <div className="flex flex-col gap-4">
+                  {leftColPins.map((item) => renderPinnedCard(item))}
+                </div>
+                <div className="flex flex-col gap-4">
+                  {rightColPins.map((item) => renderPinnedCard(item))}
+                </div>
+              </div>
+            </>
           )}
         </section>
       </main>
@@ -963,6 +1006,7 @@ export default function App() {
       <ImportModal
         isOpen={importOpen}
         onClose={() => setImportOpen(false)}
+        counts={datasetCounts}
         onImportData={handleImportData}
         onExportBackup={handleExportEncounters}
         onResetDatabase={handleResetDatabase}
@@ -993,7 +1037,7 @@ export default function App() {
       />
 
       {toast && (
-        <div className="fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-sm bg-[#1C1B19] text-[#FAF9F6] text-xs font-medium shadow-[0_6px_20px_rgba(28,27,25,0.2)]">
+        <div className="fixed bottom-4 right-4 z-50 px-3.5 py-2 bg-[#1A1918] text-[#FAF8F4] text-xs font-medium shadow-[0_6px_20px_rgba(26,25,24,0.22)]">
           {toast}
         </div>
       )}

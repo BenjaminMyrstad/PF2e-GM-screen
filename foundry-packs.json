@@ -1,0 +1,30 @@
+{
+  "repo": "https://github.com/foundryvtt/pf2e.git",
+  "ref": "v14-dev",
+  "packsBase": "packs/pf2e",
+  "packs": {
+    "creatures": [
+      "pathfinder-monster-core",
+      "pathfinder-monster-core-2",
+      "agents-of-edgewatch-bestiary"
+    ],
+    "hazards": [
+      "hazards"
+    ],
+    "spells": [
+      "spells"
+    ],
+    "feats": [
+      "feats"
+    ],
+    "equipment": [
+      "equipment"
+    ],
+    "conditions": [
+      "conditions"
+    ],
+    "actions": [
+      "actions"
+    ]
+  }
+}
