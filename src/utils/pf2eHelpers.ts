@@ -1,5 +1,6 @@
 import MiniSearch from 'minisearch';
 import type {
+  CombatantCondition,
   Creature,
   Encounter,
   Equipment,
@@ -15,6 +16,133 @@ import type {
 export const fmtMod = (n: number): string => (n >= 0 ? `+${n}` : `${n}`);
 
 export const rollD20 = (mod = 0): number => Math.floor(Math.random() * 20) + 1 + mod;
+
+export interface AcModifierBreakdown {
+  baseAc: number;
+  effectiveAc: number;
+  delta: number;
+  statusPenalty: number;
+  statusSource: string | null;
+  circumstancePenalty: number;
+  circumstanceSource: string | null;
+  circumstanceBonus: number;
+  circumstanceBonusSource: string | null;
+  summary: string;
+}
+
+const OFF_GUARD_EQUIVALENT_CONDITIONS = new Set([
+  'off-guard',
+  'off guard',
+  'flat-footed',
+  'flat footed',
+  'prone',
+  'grabbed',
+  'restrained',
+  'paralyzed',
+]);
+
+const VALUED_AC_STATUS_PENALTIES = new Set(['frightened', 'clumsy', 'sickened']);
+
+/**
+ * Computes a combatant's effective PF2e Remaster AC from base AC and active conditions.
+ * Follows PF2e Remaster modifier stacking rules:
+ * - Status penalties do not stack (highest applies): Frightened X, Clumsy X, Sickened X, Unconscious (-4).
+ * - Circumstance penalties do not stack (highest applies): Off-Guard, Prone, Grabbed, Restrained, Paralyzed, Unconscious (-2).
+ * - Status and circumstance penalties stack with each other.
+ * - Circumstance bonuses do not stack (highest applies): Cover / Shield Raised.
+ */
+export function calcEffectiveAc(
+  baseAc: number,
+  conditions: CombatantCondition[]
+): AcModifierBreakdown {
+  let statusPenalty = 0;
+  let statusSource: string | null = null;
+  let circumstancePenalty = 0;
+  let circumstanceSource: string | null = null;
+  let circumstanceBonus = 0;
+  let circumstanceBonusSource: string | null = null;
+
+  for (const cond of conditions || []) {
+    const norm = cond.name.trim().toLowerCase();
+    const val = Math.max(1, cond.value ?? 1);
+    const label = cond.value ? `${cond.name} ${cond.value}` : cond.name;
+
+    if (VALUED_AC_STATUS_PENALTIES.has(norm)) {
+      if (val > statusPenalty) {
+        statusPenalty = val;
+        statusSource = label;
+      }
+    } else if (norm === 'unconscious') {
+      if (4 > statusPenalty) {
+        statusPenalty = 4;
+        statusSource = cond.name;
+      }
+      if (2 > circumstancePenalty) {
+        circumstancePenalty = 2;
+        circumstanceSource = `${cond.name} (Off-Guard)`;
+      }
+    } else if (OFF_GUARD_EQUIVALENT_CONDITIONS.has(norm)) {
+      if (2 > circumstancePenalty) {
+        circumstancePenalty = 2;
+        circumstanceSource = norm === 'off-guard' || norm === 'off guard' ? cond.name : `${cond.name} (Off-Guard)`;
+      }
+    } else if (norm === 'lesser cover') {
+      if (1 > circumstanceBonus) {
+        circumstanceBonus = 1;
+        circumstanceBonusSource = cond.name;
+      }
+    } else if (norm === 'cover' || norm === 'standard cover') {
+      const bonus = cond.value ?? 2;
+      if (bonus > circumstanceBonus) {
+        circumstanceBonus = bonus;
+        circumstanceBonusSource = label;
+      }
+    } else if (norm === 'greater cover') {
+      if (4 > circumstanceBonus) {
+        circumstanceBonus = 4;
+        circumstanceBonusSource = cond.name;
+      }
+    } else if (norm === 'shield raised' || norm === 'raise a shield') {
+      const bonus = cond.value ?? 2;
+      if (bonus > circumstanceBonus) {
+        circumstanceBonus = bonus;
+        circumstanceBonusSource = label;
+      }
+    }
+  }
+
+  const delta = circumstanceBonus - statusPenalty - circumstancePenalty;
+  const effectiveAc = baseAc + delta;
+
+  const parts: string[] = [];
+  if (circumstanceBonus > 0 && circumstanceBonusSource) {
+    parts.push(`+${circumstanceBonus} circumstance (${circumstanceBonusSource})`);
+  }
+  if (statusPenalty > 0 && statusSource) {
+    parts.push(`−${statusPenalty} status (${statusSource})`);
+  }
+  if (circumstancePenalty > 0 && circumstanceSource) {
+    parts.push(`−${circumstancePenalty} circumstance (${circumstanceSource})`);
+  }
+
+  const summary =
+    parts.length > 0
+      ? `Effective AC ${effectiveAc} (Base ${baseAc}: ${parts.join(', ')})`
+      : `Armor Class ${baseAc}`;
+
+  return {
+    baseAc,
+    effectiveAc,
+    delta,
+    statusPenalty,
+    statusSource,
+    circumstancePenalty,
+    circumstanceSource,
+    circumstanceBonus,
+    circumstanceBonusSource,
+    summary,
+  };
+}
 
 // PF2e Remaster (GM Core, Tables 10-2 & 10-3) Creature & Complex Hazard XP by (Entity Level - Party Level)
 const CREATURE_XP_BY_DIFF: Record<number, number> = {

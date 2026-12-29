@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Check, Plus, X } from 'lucide-react';
 import { COMMON_CONDITIONS } from '../data/starterData';
 import type { Combatant } from '../types/pf2e';
-import { lookupRuleTerm } from '../utils/pf2eHelpers';
+import { calcEffectiveAc, lookupRuleTerm } from '../utils/pf2eHelpers';
 import type { TooltipHandlers } from './RichText';
 
 export const CombatantRow: React.FC<
@@ -85,20 +85,45 @@ export const CombatantRow: React.FC<
 
   const handleAddCondition = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!condName.trim()) return;
-    const preset = COMMON_CONDITIONS.find((c) => c.name.toLowerCase() === condName.toLowerCase());
-    const parsedVal = preset?.valued || condVal ? parseInt(condVal, 10) || null : null;
-    const parsedRounds = condRounds ? parseInt(condRounds, 10) || null : null;
+    const trimmed = condName.trim();
+    if (!trimmed) return;
+    const preset = COMMON_CONDITIONS.find((c) => c.name.toLowerCase() === trimmed.toLowerCase());
+    const parsedVal = preset
+      ? preset.valued
+        ? Math.max(1, parseInt(condVal, 10) || 1)
+        : null
+      : condVal
+      ? Math.max(1, parseInt(condVal, 10) || 1)
+      : null;
+    const parsedRounds = condRounds ? Math.max(1, parseInt(condRounds, 10) || 1) : null;
 
-    const nextConds = [
-      ...combatant.conditions,
-      {
-        id: `${Date.now()}-${Math.random()}`,
-        name: condName.trim(),
-        value: parsedVal,
-        rounds: parsedRounds,
-      },
-    ];
+    const existingIdx = combatant.conditions.findIndex(
+      (c) => c.name.toLowerCase() === trimmed.toLowerCase()
+    );
+
+    let nextConds;
+    if (existingIdx !== -1) {
+      nextConds = combatant.conditions.map((c, idx) =>
+        idx === existingIdx
+          ? {
+              ...c,
+              value: parsedVal,
+              rounds: parsedRounds !== null ? parsedRounds : c.rounds,
+            }
+          : c
+      );
+    } else {
+      nextConds = [
+        ...combatant.conditions,
+        {
+          id: `${Date.now()}-${Math.random()}`,
+          name: trimmed,
+          value: parsedVal,
+          rounds: parsedRounds,
+        },
+      ];
+    }
+
     onUpdate(combatant.instanceId, { conditions: nextConds });
     setAddingCond(false);
     setCondRounds('');
@@ -123,6 +148,10 @@ export const CombatantRow: React.FC<
 
   const hasLinkedStatblock = Boolean(combatant.creatureId || combatant.hazardId);
   const showSecondLine = combatant.conditions.length > 0 || addingCond;
+  const acInfo = calcEffectiveAc(combatant.ac, combatant.conditions);
+  const selectedPreset = COMMON_CONDITIONS.find(
+    (c) => c.name.toLowerCase() === condName.toLowerCase()
+  );
 
   return (
     <div
@@ -181,8 +210,31 @@ export const CombatantRow: React.FC<
                   HDN <strong className="font-semibold">{combatant.hardness}</strong>
                 </span>
               )}
-              <span title="Armor Class" className="text-[#69655D]">
-                AC <strong className="text-[#1A1918] font-semibold">{combatant.ac}</strong>
+              <span
+                title={acInfo.summary}
+                className={`text-[#69655D] ${acInfo.delta !== 0 ? 'cursor-help' : ''}`}
+              >
+                AC{' '}
+                <strong
+                  className={
+                    acInfo.delta < 0
+                      ? 'text-[#8C2318] font-bold'
+                      : acInfo.delta > 0
+                      ? 'text-[#254D3E] font-bold'
+                      : 'text-[#1A1918] font-semibold'
+                  }
+                >
+                  {acInfo.effectiveAc}
+                </strong>
+                {acInfo.delta !== 0 && (
+                  <span
+                    className={`ml-0.5 text-[10px] font-medium ${
+                      acInfo.delta < 0 ? 'text-[#8C2318]/85' : 'text-[#254D3E]/85'
+                    }`}
+                  >
+                    ({acInfo.delta > 0 ? `+${acInfo.delta}` : acInfo.delta})
+                  </span>
+                )}
               </span>
 
               {editingHp ? (
@@ -293,14 +345,26 @@ export const CombatantRow: React.FC<
                   {cond.value ? ` ${cond.value}` : ''}
                 </button>
                 {cond.value !== null && (
-                  <button
-                    type="button"
-                    onClick={() => adjustConditionValue(cond.id, -1)}
-                    title="Decrease value"
-                    className="text-[10px] px-0.5 text-[#7A5412] hover:text-[#1A1918] cursor-pointer"
-                  >
-                    −
-                  </button>
+                  <span className="inline-flex items-center">
+                    <button
+                      type="button"
+                      onClick={() => adjustConditionValue(cond.id, -1)}
+                      title="Decrease value"
+                      aria-label={`Decrease ${cond.name}`}
+                      className="text-[10px] px-0.5 text-[#7A5412] hover:text-[#1A1918] cursor-pointer"
+                    >
+                      −
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => adjustConditionValue(cond.id, 1)}
+                      title="Increase value"
+                      aria-label={`Increase ${cond.name}`}
+                      className="text-[10px] px-0.5 text-[#7A5412] hover:text-[#1A1918] cursor-pointer"
+                    >
+                      +
+                    </button>
+                  </span>
                 )}
                 {cond.rounds !== null && (
                   <span className="tabular text-[10px] text-[#7A5412] border-l border-[#D4BC8B] pl-1">
@@ -336,14 +400,17 @@ export const CombatantRow: React.FC<
                   </option>
                 ))}
               </select>
-              <input
-                type="number"
-                min="1"
-                value={condVal}
-                onChange={(e) => setCondVal(e.target.value)}
-                placeholder="Val"
-                className="w-10 text-xs tabular rounded-[2px] bg-[#FFFFFF] border border-[#CFCBC2] text-[#1A1918] px-1 py-0.5"
-              />
+              {(!selectedPreset || selectedPreset.valued) && (
+                <input
+                  type="number"
+                  min="1"
+                  value={condVal}
+                  onChange={(e) => setCondVal(e.target.value)}
+                  placeholder="Val"
+                  aria-label="Condition value"
+                  className="w-10 text-xs tabular rounded-[2px] bg-[#FFFFFF] border border-[#CFCBC2] text-[#1A1918] px-1 py-0.5"
+                />
+              )}
               <input
                 type="number"
                 min="1"
