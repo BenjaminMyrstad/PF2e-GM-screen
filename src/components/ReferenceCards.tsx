@@ -213,7 +213,7 @@ export const CreatureCard: React.FC<
           {defensiveAbilities.length > 0 && (
             <div className="pt-1 space-y-1.5">
               {defensiveAbilities.map((ab, idx) => (
-                <div key={idx}>
+                <div key={idx} className="whitespace-pre-line">
                   <strong className="text-[#1A1918]">{ab.name}</strong>{' '}
                   <ActionIcon
                     type={ab.actions || ab.actionType}
@@ -323,7 +323,7 @@ export const CreatureCard: React.FC<
           {offensiveAbilities.length > 0 && (
             <div className="pt-1 space-y-1.5">
               {offensiveAbilities.map((ab, idx) => (
-                <div key={idx}>
+                <div key={idx} className="whitespace-pre-line">
                   <strong className="text-[#1A1918]">{ab.name}</strong>{' '}
                   <ActionIcon
                     type={ab.actions || ab.actionType}
@@ -1178,7 +1178,7 @@ export const HazardCard: React.FC<
 
             {hazard.abilities &&
               hazard.abilities.map((ab, idx) => (
-                <div key={idx}>
+                <div key={idx} className="whitespace-pre-line">
                   <strong className="text-[#1A1918]">{ab.name}</strong>{' '}
                   <ActionIcon
                     type={ab.actions || ab.actionType}

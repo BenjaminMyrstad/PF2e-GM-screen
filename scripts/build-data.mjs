@@ -33,6 +33,7 @@ const config = fs.existsSync(configPath)
           'pathfinder-bestiary-3',
           'pathfinder-monster-core',
           'pathfinder-monster-core-2',
+          'pathfinder-npc-core',
           'agents-of-edgewatch-bestiary',
         ],
         hazards: ['hazards'],
@@ -116,28 +117,212 @@ function formatTraitSlug(slug) {
 }
 
 /**
- * Strips Foundry HTML & enriches @UUID/@Check/@Damage/@Template/@Localize tags into clean prose + [[...]] links.
+ * Balanced-bracket Foundry enricher replacer supporting nested [...] and optional {label}.
+ * Example: @Damage[(3d6+8)[fire]|options:area-damage]{optional label}
+ */
+function replaceFoundryEnricher(text, tagName, formatter) {
+  const prefix = `@${tagName}[`;
+  let out = '';
+  let i = 0;
+
+  while (i < text.length) {
+    const start = text.indexOf(prefix, i);
+    if (start === -1) {
+      out += text.slice(i);
+      break;
+    }
+
+    out += text.slice(i, start);
+    let cursor = start + prefix.length;
+    let depth = 1;
+
+    while (cursor < text.length && depth > 0) {
+      const ch = text[cursor];
+      if (ch === '[') depth++;
+      else if (ch === ']') depth--;
+      cursor++;
+    }
+
+    if (depth !== 0) {
+      // Unclosed tag; emit literally and move on
+      out += text.slice(start, start + prefix.length);
+      i = start + prefix.length;
+      continue;
+    }
+
+    const inner = text.slice(start + prefix.length, cursor - 1);
+    let label = '';
+
+    if (text[cursor] === '{') {
+      const closeBrace = text.indexOf('}', cursor + 1);
+      if (closeBrace !== -1) {
+        label = text.slice(cursor + 1, closeBrace);
+        cursor = closeBrace + 1;
+      }
+    }
+
+    out += formatter(inner, label, text.slice(cursor));
+    i = cursor;
+  }
+
+  return out;
+}
+
+function splitTopLevel(str, delimiter) {
+  const parts = [];
+  let current = '';
+  let bracketDepth = 0;
+  let parenDepth = 0;
+
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i];
+    if (ch === '[') bracketDepth++;
+    else if (ch === ']') bracketDepth = Math.max(0, bracketDepth - 1);
+    else if (ch === '(') parenDepth++;
+    else if (ch === ')') parenDepth = Math.max(0, parenDepth - 1);
+
+    if (ch === delimiter && bracketDepth === 0 && parenDepth === 0) {
+      parts.push(current);
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  if (current) parts.push(current);
+  return parts;
+}
+
+function unwrapOuterParens(str) {
+  let s = str.trim();
+  while (s.startsWith('(') && s.endsWith(')')) {
+    let depth = 0;
+    let closesAtEnd = true;
+    for (let i = 0; i < s.length; i++) {
+      if (s[i] === '(') depth++;
+      else if (s[i] === ')') {
+        depth--;
+        if (depth === 0 && i < s.length - 1) {
+          closesAtEnd = false;
+          break;
+        }
+      }
+    }
+    if (!closesAtEnd || depth !== 0) break;
+    s = s.slice(1, -1).trim();
+  }
+  return s;
+}
+
+function formatDamageComponent(raw) {
+  let s = raw.trim();
+  if (!s) return '';
+
+  // Clean Foundry formula references like @item.rank or @actor.level
+  s = s
+    .replace(/@item\.rank/g, 'spell rank')
+    .replace(/@item\.level/g, 'item level')
+    .replace(/@actor\.level/g, 'level')
+    .replace(/@actor\.abilities\.(\w+)\.mod/g, (_, ab) => `${ab.toUpperCase()} mod`);
+
+  // Strip trailing metadata tags like [fire] or [persistent,acid]
+  const flavorTags = [];
+  while (s.endsWith(']')) {
+    let depth = 0;
+    let openIdx = -1;
+    for (let i = s.length - 1; i >= 0; i--) {
+      if (s[i] === ']') depth++;
+      else if (s[i] === '[') {
+        depth--;
+        if (depth === 0) {
+          openIdx = i;
+          break;
+        }
+      }
+    }
+    if (openIdx === -1) break;
+    const tagContent = s.slice(openIdx + 1, -1);
+    const cleanedTags = tagContent
+      .split('|')[0]
+      .split(',')
+      .map((t) => t.trim().replace(/-/g, ' '))
+      .filter(Boolean);
+    flavorTags.unshift(...cleanedTags);
+    s = s.slice(0, openIdx).trim();
+  }
+
+  s = unwrapOuterParens(s);
+
+  // Handle nested inner bracketed expressions such as (3[splash]) inside (3[splash])[acid]
+  if (s.includes('[')) {
+    s = splitTopLevel(s, ',')
+      .map((part) => formatDamageComponent(part))
+      .filter(Boolean)
+      .join(', ');
+  }
+
+  const dedupedTags = [];
+  const lowerBody = s.toLowerCase();
+  for (const tag of flavorTags) {
+    if (!lowerBody.includes(tag.toLowerCase()) && !dedupedTags.includes(tag)) {
+      dedupedTags.push(tag);
+    }
+  }
+
+  return `${s}${dedupedTags.length > 0 ? ` ${dedupedTags.join(' ')}` : ''}`
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function formatDamageEnricher(inner, label) {
+  if (label && label.trim()) return label.trim();
+  // Top-level pipe separates formula from options (e.g. |options:area-damage|shortLabel)
+  const formulaPart = splitTopLevel(inner, '|')[0] || '';
+  const components = splitTopLevel(formulaPart, ',')
+    .map((part) => formatDamageComponent(part))
+    .filter(Boolean);
+  return components.join(', ');
+}
+
+const ACTION_TITLE_SMALL_WORDS = new Set(['a', 'an', 'the', 'of', 'to', 'on', 'in', 'with', 'for']);
+
+function formatActionSlug(slug) {
+  return String(slug || '')
+    .trim()
+    .split('-')
+    .filter(Boolean)
+    .map((word, idx) =>
+      idx > 0 && ACTION_TITLE_SMALL_WORDS.has(word.toLowerCase())
+        ? word.toLowerCase()
+        : titleCaseWord(word)
+    )
+    .join(' ');
+}
+
+/**
+ * Strips Foundry HTML & enriches @UUID/@Check/@Damage/@Template/@Embed/@Localize and [[/act]]/[[/r]] tags
+ * into clean prose + [[...]] tooltip links.
  */
 function cleanFoundryText(raw) {
   if (!raw) return '';
   let text = String(raw);
 
-  // Remove Foundry @Localize[...] references gracefully
-  text = text.replace(/@Localize\[[^\]]+\]/g, '');
+  // Remove Foundry @Localize[...] references and @Embed[...] blocks cleanly
+  text = replaceFoundryEnricher(text, 'Localize', (_, label) => (label ? label.trim() : ''));
+  text = replaceFoundryEnricher(text, 'Embed', (_, label) => (label ? label.trim() : ''));
 
   // @UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened 1} -> [[Frightened|Frightened 1]]
-  text = text.replace(/@UUID\[[^\]]+\.([^\].]+)\]\{([^}]+)\}/g, (_, target, label) => {
-    const cleanTarget = target.trim();
+  text = replaceFoundryEnricher(text, 'UUID', (inner, label) => {
+    const cleanTarget = inner.split('.').pop()?.trim() || inner.trim();
     const cleanLabel = label.trim();
+    if (!cleanLabel) return `[[${cleanTarget}]]`;
     return cleanTarget.toLowerCase() === cleanLabel.toLowerCase()
       ? `[[${cleanLabel}]]`
       : `[[${cleanTarget}|${cleanLabel}]]`;
   });
-  text = text.replace(/@UUID\[[^\]]+\.([^\].]+)\]/g, (_, target) => `[[${target.trim()}]]`);
 
   // @Check[reflex|dc:20|basic] or @Check[type:reflex|dc:20|basic:true]{custom}
-  text = text.replace(/@Check\[([^\]]+)\](?:\{([^}]+)\})?/g, (_, params, label) => {
-    if (label) return label.trim();
+  text = replaceFoundryEnricher(text, 'Check', (params, label, trailingText) => {
+    if (label && label.trim()) return label.trim();
     const segments = params.split('|').map((s) => s.trim()).filter(Boolean);
     let checkType = '';
     let dc = '';
@@ -163,23 +348,16 @@ function cleanFoundryText(raw) {
           .join(' ')
       : 'check';
     const isSave = ['Fortitude', 'Reflex', 'Will'].includes(formattedType);
-    return `${dcStr}${basicStr}${formattedType}${isSave ? ' save' : ''}`.trim();
+    const alreadyFollowedBySave = /^\s+saves?\b/i.test(trailingText);
+    return `${dcStr}${basicStr}${formattedType}${isSave && !alreadyFollowedBySave ? ' save' : ''}`.trim();
   });
 
-  // @Damage[2d6[fire],1d4[persistent,bleed]]{label} -> 2d6 fire, 1d4 persistent bleed
-  text = text.replace(/@Damage\[([^\]]+(?:\[[^\]]*\][^\]]*)*)\](?:\{([^}]+)\})?/g, (_, expr, label) => {
-    if (label) return label.trim();
-    return expr
-      .replace(/\(([^)]+)\)\[([^\]]+)\]/g, '$1 $2')
-      .replace(/\[([^\]]+)\]/g, (_, inner) => ` ${inner.replace(/,/g, ' ')}`)
-      .replace(/\|[^\s]+/g, '')
-      .replace(/\s+/g, ' ')
-      .trim();
-  });
+  // @Damage[(3d6+8)[fire]|options:area-damage]{optional label}
+  text = replaceFoundryEnricher(text, 'Damage', formatDamageEnricher);
 
   // @Template[burst|distance:20] or @Template[type:burst|distance:20] -> 20-foot burst
-  text = text.replace(/@Template\[([^\]]+)\](?:\{([^}]+)\})?/g, (_, params, label) => {
-    if (label) return label.trim();
+  text = replaceFoundryEnricher(text, 'Template', (params, label) => {
+    if (label && label.trim()) return label.trim();
     const segments = params.split('|').map((s) => s.trim()).filter(Boolean);
     let shape = '';
     let distance = '';
@@ -193,6 +371,24 @@ function cleanFoundryText(raw) {
       }
     }
     return distance && shape ? `${distance}-foot ${shape}` : params;
+  });
+
+  // Inline PF2e action checks: [[/act escape dc=24]]{Escapes} -> [[Escape|Escapes]] (DC 24)
+  text = text.replace(/\[\[\/act\s+([^\]]+)\]\](?:\{([^}]+)\})?/gi, (_, body, label) => {
+    const tokens = body.trim().split(/\s+/);
+    const slug = tokens[0] || '';
+    const actionName = formatActionSlug(slug);
+    const dcMatch = body.match(/\bdc=(\d+)\b/i);
+    const dcSuffix = dcMatch && !(label || '').includes(dcMatch[1]) ? ` (DC ${dcMatch[1]})` : '';
+    const cleanLabel = label ? label.trim() : '';
+    if (cleanLabel) {
+      const link =
+        cleanLabel.toLowerCase() === actionName.toLowerCase()
+          ? `[[${cleanLabel}]]`
+          : `[[${actionName}|${cleanLabel}]]`;
+      return `${link}${dcSuffix}`;
+    }
+    return `[[${actionName}]]${dcSuffix}`;
   });
 
   // Inline dice rolls [[/r 2d6 # comment]]{label} or [[/r 1d4]] -> label or 1d4
@@ -217,6 +413,8 @@ function cleanFoundryText(raw) {
     .replace(/&ndash;/g, '–')
     .replace(/&times;/g, '×')
     .replace(/&minus;/g, '-')
+    .replace(/\bsave\s+save\b/gi, 'save')
+    .replace(/\bcheck\s+check\b/gi, 'check')
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
@@ -293,9 +491,12 @@ function formatStrike(item) {
 
   const rangeObj = sys.range;
   const hasRange = Boolean(
-    rangeObj && (rangeObj.increment || rangeObj.max) ||
+    (rangeObj && (rangeObj.increment || rangeObj.max)) ||
       sys.weaponType?.value === 'ranged' ||
-      rawTraits.some((t) => String(t).startsWith('range-increment-'))
+      rawTraits.some((t) => {
+        const s = String(t);
+        return s.startsWith('range-') || s.startsWith('thrown-');
+      })
   );
 
   if (rangeObj?.increment && !traits.some((t) => t.startsWith('range increment'))) {
@@ -444,6 +645,7 @@ function normalizeNpc(doc, packName, relDir = '', seenIds = null) {
     .filter((ab) => ab.name && ab.description);
 
   // Spellcasting entries + embedded spells
+  const actorLevel = Number(sys.details?.level?.value ?? 0);
   const spellEntries = items.filter((i) => i.type === 'spellcastingEntry');
   const embeddedSpells = items.filter((i) => i.type === 'spell');
   const spellcasting = spellEntries
@@ -451,17 +653,60 @@ function normalizeNpc(doc, packName, relDir = '', seenIds = null) {
       const es = entry.system || {};
       const entryId = entry._id;
       const mySpells = embeddedSpells.filter((sp) => sp.system?.location?.value === entryId);
-      const groups = new Map();
+      const spellById = new Map(mySpells.map((sp) => [sp._id, sp]));
+      const slots = es.slots || {};
+      const isPrepared = es.prepared?.value === 'prepared';
+      const autoHeightenRank = Math.max(
+        1,
+        Number(es.autoHeightenLevel?.value) || Math.ceil(Math.max(1, actorLevel) / 2)
+      );
 
-      for (const sp of mySpells) {
-        const spTraits = Array.isArray(sp.system?.traits?.value) ? sp.system.traits.value : [];
-        const isCantrip = spTraits.includes('cantrip');
-        const rank = sp.system?.location?.heightenedLevel ?? sp.system?.level?.value ?? 1;
+      const groups = new Map();
+      const addSpellToGroup = (isCantrip, rank, spellName) => {
         const key = isCantrip ? `cantrip:${rank}` : `rank:${rank}`;
         if (!groups.has(key)) {
-          groups.set(key, { isCantrip, rank, names: [] });
+          groups.set(key, { isCantrip, rank, counts: new Map() });
         }
-        groups.get(key).names.push(sp.name);
+        const counts = groups.get(key).counts;
+        counts.set(spellName, (counts.get(spellName) || 0) + 1);
+      };
+
+      const assignedIds = new Set();
+
+      // For prepared casters, read exact prepared slot assignments first so heightened spells appear at their cast rank
+      if (isPrepared) {
+        for (let r = 0; r <= 10; r++) {
+          const slot = slots[`slot${r}`];
+          const preparedArr = Array.isArray(slot?.prepared)
+            ? slot.prepared
+            : slot?.prepared && typeof slot.prepared === 'object'
+            ? Object.values(slot.prepared)
+            : [];
+          for (const prep of preparedArr) {
+            const sp = prep?.id ? spellById.get(prep.id) : null;
+            if (!sp) continue;
+            assignedIds.add(sp._id);
+            const spTraits = Array.isArray(sp.system?.traits?.value) ? sp.system.traits.value : [];
+            const isCantrip = r === 0 || spTraits.includes('cantrip');
+            const effectiveRank = isCantrip
+              ? sp.system?.location?.heightenedLevel ?? autoHeightenRank
+              : r;
+            addSpellToGroup(isCantrip, effectiveRank, sp.name);
+          }
+        }
+      }
+
+      // Add remaining spells (spontaneous, innate, focus, or unslotted prepared spells)
+      for (const sp of mySpells) {
+        if (assignedIds.has(sp._id)) continue;
+        const spTraits = Array.isArray(sp.system?.traits?.value) ? sp.system.traits.value : [];
+        const isCantrip = spTraits.includes('cantrip');
+        const isFocus = es.prepared?.value === 'focus' || spTraits.includes('focus');
+        const baseRank = sp.system?.level?.value ?? 1;
+        const rank =
+          sp.system?.location?.heightenedLevel ??
+          (isCantrip || isFocus ? Math.max(baseRank, autoHeightenRank) : baseRank);
+        addSpellToGroup(isCantrip, rank, sp.name);
       }
 
       const sortedGroups = Array.from(groups.values()).sort((a, b) => {
@@ -469,7 +714,6 @@ function normalizeNpc(doc, packName, relDir = '', seenIds = null) {
         return b.rank - a.rank;
       });
 
-      const slots = es.slots || {};
       const spellsList = sortedGroups.map((g) => {
         const slotMax = slots[`slot${g.rank}`]?.max;
         const label = g.isCantrip
@@ -477,7 +721,10 @@ function normalizeNpc(doc, packName, relDir = '', seenIds = null) {
           : slotMax && slotMax > 0
           ? `${ordinal(g.rank)} (${slotMax} slots)`
           : ordinal(g.rank);
-        return { label, list: g.names };
+        const list = Array.from(g.counts.entries()).map(([name, count]) =>
+          count > 1 ? `${name} (×${count})` : name
+        );
+        return { label, list };
       });
 
       const attackVal = es.spelldc?.value;
@@ -499,10 +746,12 @@ function normalizeNpc(doc, packName, relDir = '', seenIds = null) {
     !packName ||
     packName.startsWith('pathfinder-bestiary') ||
     packName.startsWith('pathfinder-monster-core');
-  const packPrefix = isCoreBestiary ? '' : `${slugify(packName.replace(/-bestiary$/, ''))}-`;
+  const packPrefix = isCoreBestiary
+    ? ''
+    : `${slugify(packName.replace(/^pathfinder-/, '').replace(/-bestiary$/, ''))}-`;
   let id = `${packPrefix}${baseId}`;
   if (seenIds && seenIds.has(id) && relDir) {
-    const dirSlug = slugify(relDir.split(path.sep)[0]);
+    const dirSlug = slugify(relDir);
     id = `${id}-${dirSlug}`;
   }
   if (seenIds) seenIds.add(id);
@@ -620,10 +869,12 @@ function normalizeHazard(doc, packName, relDir = '', seenIds = null) {
     packName === 'hazards' ||
     packName.startsWith('pathfinder-bestiary') ||
     packName.startsWith('pathfinder-monster-core');
-  const packPrefix = isCoreHazardPack ? '' : `${slugify(packName.replace(/-bestiary$/, ''))}-`;
+  const packPrefix = isCoreHazardPack
+    ? ''
+    : `${slugify(packName.replace(/^pathfinder-/, '').replace(/-bestiary$/, ''))}-`;
   let id = `hazard-${packPrefix}${slugify(doc.name)}`;
   if (seenIds && seenIds.has(id) && relDir) {
-    const dirSlug = slugify(relDir.split(path.sep)[0]);
+    const dirSlug = slugify(relDir);
     id = `${id}-${dirSlug}`;
   }
   if (seenIds) seenIds.add(id);
